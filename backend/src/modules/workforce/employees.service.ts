@@ -1,0 +1,91 @@
+import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common'
+import { Employee, Prisma } from '@prisma/client'
+import { audit, requireRole, Tx, Workspace } from '../../database/tenant'
+import { EmployeeInput } from './workforce.dto'
+import { allowance, effective, localDate, workplaceScope } from './workforcescope'
+import { Invitations } from './invitations.service'
+
+@Injectable()
+export class Employees {
+  constructor(private invitations: Invitations) {}
+  async list(tx: Tx,c: Workspace,id?:string) {
+    const day = await localDate(tx,c)
+    const scope: Prisma.EmployeeWhereInput = {}
+    if (c.role==='EMPLOYEE') scope.membershipId=c.membershipId
+    if (c.role==='SUPERVISOR') scope.assignments={some:{...effective(day),workplace:await workplaceScope(tx,c)}}
+    const rows = await tx.employee.findMany({where:{organisationId:c.organisationId,id,...scope},orderBy:{fullName:'asc'},
+      include:{assignments:{where:{...effective(day),isPrimary:true}},schedules:{where:effective(day)}, membership:{select:{supervised:{select:{workplaceId:true}}}}}})
+    return rows.map(({assignments,schedules,membership,...employee}) => ({...employee,workplaceId:assignments[0]?.workplaceId ?? null,
+      scheduleId:schedules[0]?.scheduleId ?? null,supervisedWorkplaceIds:membership?.supervised.map(w=>w.workplaceId) ?? []}))
+  }
+  private async assign(tx: Tx,c: Workspace,e: Employee,workplaceId:string|null) {
+    const day = await localDate(tx,c)
+    const current = await tx.employeeWorkplace.findFirst({where:{organisationId:c.organisationId,employeeId:e.id,isPrimary:true,...effective(day)}})
+    if ((current?.workplaceId ?? null) === workplaceId) return
+    if (workplaceId) await tx.workplace.findFirstOrThrow({where:{id:workplaceId,organisationId:c.organisationId,status:'active'}})
+    if (current) {
+      if (current.effectiveFrom.getTime()===day.getTime()) await tx.employeeWorkplace.delete({where:{id:current.id}})
+      else await tx.employeeWorkplace.update({where:{id:current.id},data:{effectiveTo:new Date(day.getTime()-86400_000)}})
+    }
+    if (workplaceId) await tx.employeeWorkplace.create({data:{organisationId:c.organisationId,employeeId:e.id,workplaceId,effectiveFrom:day}})
+  }
+  async save(tx: Tx,c: Workspace,input: EmployeeInput,id?:string) {
+    requireRole(c,'OWNER')
+    const {workplaceId,scheduleId,...data} = input
+    let e: Employee
+    if (id) {
+      await tx.$queryRaw`SELECT id FROM employees WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid FOR UPDATE`
+      const old = await tx.employee.findFirstOrThrow({where:{organisationId:c.organisationId,id}})
+      if (old.membershipId && old.email!==data.email) throw new ConflictException()
+      e=await tx.employee.update({where:{id},data})
+      if (e.membershipId) await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},data:{role:e.role.toUpperCase()}})
+    } else {
+      await allowance(tx,c,'employee')
+      e=await tx.employee.create({data:{...data,organisationId:c.organisationId,employmentStartDate:await localDate(tx,c)}})
+    }
+    await this.assign(tx,c,e,workplaceId ?? null)
+    const day=await localDate(tx,c)
+    const current=await tx.scheduleAssignment.findFirst({where:{organisationId:c.organisationId,employeeId:e.id,...effective(day)}})
+    if ((current?.scheduleId ?? null)!==(scheduleId ?? null)) {
+      if (current?.effectiveFrom.getTime()===day.getTime()) await tx.scheduleAssignment.delete({where:{id:current.id}})
+      else if(current) await tx.scheduleAssignment.update({where:{id:current.id},data:{effectiveTo:new Date(day.getTime()-86400_000)}})
+      if(scheduleId) {
+        await tx.workSchedule.findFirstOrThrow({where:{id:scheduleId,organisationId:c.organisationId,status:'ACTIVE'}})
+        await tx.scheduleAssignment.create({data:{organisationId:c.organisationId,employeeId:e.id,scheduleId,effectiveFrom:day}})
+      }
+    }
+    if (e.membershipId) {
+      await tx.supervisorWorkplace.deleteMany({where:{organisationId:c.organisationId,membershipId:e.membershipId}})
+      if (e.role==='supervisor' && workplaceId) await tx.supervisorWorkplace.create({data:{organisationId:c.organisationId,membershipId:e.membershipId,workplaceId}})
+    }
+    if (e.status==='invited') await this.invitations.issue(tx,e)
+    await audit(tx,c,id?'employee.updated':'employee.invited',e.id)
+    return (await this.list(tx,c,e.id))[0]
+  }
+  async setActive(tx: Tx,c: Workspace,id:string,active:boolean) {
+    requireRole(c,'OWNER')
+    await tx.$queryRaw`SELECT id FROM employees WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid FOR UPDATE`
+    const e=await tx.employee.findFirstOrThrow({where:{id,organisationId:c.organisationId}})
+    if (e.membershipId === c.membershipId) throw new ForbiddenException()
+    if ((e.status!=='deactivated') !== active) {
+      if (active) await allowance(tx,c,'employee')
+      const status=active ? (e.membershipId?'active':'invited') : 'deactivated'
+      await tx.employee.update({where:{id},data:{status}})
+      if (e.membershipId) {
+        const changed=await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},data:{status:active?'ACTIVE':'INACTIVE'}})
+        if (!changed.count) throw new ForbiddenException()
+      }
+      await tx.invitation.updateMany({where:{organisationId:c.organisationId,employeeId:id,revokedAt:null,acceptedAt:null},data:{revokedAt:new Date()}})
+      if (status==='invited') await this.invitations.issue(tx,{...e,status})
+      await audit(tx,c,active?'employee.reactivated':'employee.deactivated',id)
+    }
+    return (await this.list(tx,c,id))[0]
+  }
+  async invite(tx: Tx,c: Workspace,id:string,shared:boolean) {
+    requireRole(c,'OWNER')
+    await tx.$queryRaw`SELECT id FROM employees WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid FOR UPDATE`
+    const e=await tx.employee.findFirstOrThrow({where:{id,organisationId:c.organisationId}})
+    await audit(tx,c,'employee.invited',id)
+    return this.invitations.issue(tx,e,shared)
+  }
+}

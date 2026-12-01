@@ -1,0 +1,47 @@
+name: nthawi-dev
+services:
+  mail:
+    image: axllent/mailpit:v1.27.8
+    ports: ["127.0.0.1:${SMTP_PORT:-51025}:1025", "127.0.0.1:${MAIL_UI_PORT:-58025}:8025"]
+  db:
+    image: postgis/postgis:16-3.5
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nthawi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?Set MIGRATION_DB_PASSWORD}
+    ports: ["127.0.0.1:${DB_PORT:-55432}:5432"]
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ./infrastructure/docker/20-roles.sh:/docker-entrypoint-initdb.d/20-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    profiles: ["api"]
+    build:
+      context: ..
+      dockerfile: backend/infrastructure/docker/api.Dockerfile
+    command: ["node", "scripts/migrate.cjs"]
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://${MIGRATION_DB_USER:-nthawi_migrate}:${MIGRATION_DB_PASSWORD}@db:5432/${POSTGRES_DB:-nthawi}
+  api:
+    profiles: ["api"]
+    build:
+      context: ..
+      dockerfile: backend/infrastructure/docker/api.Dockerfile
+    environment:
+      DATABASE_URL: postgresql://${APP_DB_USER:-nthawi_app}:${APP_DB_PASSWORD}@db:5432/${POSTGRES_DB:-nthawi}
+      APP_ORIGIN: ${APP_ORIGIN:-http://localhost:3000}
+      CREDENTIAL_KEY: ${CREDENTIAL_KEY:-}
+      SMTP_URL: smtp://mail:1025
+      MAIL_FROM: ${MAIL_FROM:-development@nthawi.test}
+    ports: ["127.0.0.1:3001:3001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+volumes:
+  database:

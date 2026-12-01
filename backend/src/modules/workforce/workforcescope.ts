@@ -1,0 +1,28 @@
+import { ConflictException, ForbiddenException } from '@nestjs/common'
+import { Prisma } from '@prisma/client'
+import { Tx, Workspace } from '../../database/tenant'
+
+export async function allowance(tx: Tx, c: Workspace, kind: 'employee'|'workplace') {
+  await tx.$queryRaw`SELECT id FROM subscriptions WHERE organisation_id=${c.organisationId}::uuid FOR UPDATE`
+  const sub = await tx.subscription.findUniqueOrThrow({ where:{organisationId:c.organisationId}, include:{ plan:true } })
+  const bound = kind === 'employee' ? sub.plan.employeeLimit : sub.plan.workplaceLimit
+  if (bound === null) return
+  const where = { organisationId:c.organisationId }
+  const count = kind === 'employee' ? await tx.employee.count({ where:{ ...where,status:{not:'deactivated'} } })
+    : await tx.workplace.count({ where:{ ...where,status:'active' } })
+  if (count >= bound) throw new ConflictException()
+}
+export async function localDate(tx: Tx, c: Workspace) {
+  const [row] = await tx.$queryRaw<{day:Date}[]>`SELECT (now() AT TIME ZONE timezone)::date AS day FROM organisations WHERE id=${c.organisationId}::uuid`
+  return row.day
+}
+export function effective(day: Date) {
+  return { effectiveFrom: { lte:day }, OR:[{effectiveTo:null},{effectiveTo:{gte:day}}] }
+}
+export async function workplaceScope(tx: Tx,c: Workspace): Promise<Prisma.WorkplaceWhereInput> {
+  const where = { organisationId:c.organisationId }
+  if (c.role === 'OWNER') return where
+  if (c.role === 'SUPERVISOR') return { ...where, supervisors:{some:{membershipId:c.membershipId}} }
+  if (c.role !== 'EMPLOYEE') throw new ForbiddenException()
+  return { ...where, assignments:{some:{...effective(await localDate(tx,c)), employee:{membershipId:c.membershipId,status:'active'}}} }
+}

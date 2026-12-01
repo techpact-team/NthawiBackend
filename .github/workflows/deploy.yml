@@ -1,0 +1,37 @@
+name: Deploy reviewed API image
+on:
+  workflow_dispatch:
+    inputs:
+      api: {description: 'Verified API image including sha256 digest', required: true}
+      environment:
+        description: 'Select the production deployment environment'
+        type: environment
+        required: true
+        default: production
+permissions: {}
+concurrency: production
+jobs:
+  deploy:
+    if: inputs.environment == 'production'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - name: Deploy approved release over pinned SSH
+        env:
+          API: ${{ inputs.api }}
+          REPO: ghcr.io/${{ github.repository }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          KEY: ${{ secrets.DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -eu
+          : "${HOST:?Missing production environment secret DEPLOY_HOST}"
+          : "${KEY:?Missing production environment secret DEPLOY_KEY}"
+          : "${KNOWN_HOSTS:?Missing production environment secret DEPLOY_KNOWN_HOSTS}"
+          [[ "$API" == "${REPO,,}-api@sha256:"* ]]
+          [[ "${API##*:}" =~ ^[a-f0-9]{64}$ ]]
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy "$HOST" "/opt/nthawi/infrastructure/scripts/release.sh $API"

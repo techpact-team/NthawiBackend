@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+
+# Build output and coverage
+backend/dist/
+backend/coverage/
+*.tsbuildinfo
+
+# Debug logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+*.log
+
+# Environment variables
+.env*
+!.env.example
+
+# Sensitive reports and database backups
+attendance-report.csv
+backups/
+backup-drills/
+*.dump
+*.backup
+*.sql.gz
+*.bak
+
+# Private keys and certificates
+*.pem
+*.key
+*.pfx
+*.p12
+
+# Local verification scripts
+/verify-*.ps1
+
+# Operating system files
+.DS_Store
+Thumbs.db

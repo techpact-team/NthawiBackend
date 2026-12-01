@@ -1,0 +1,133 @@
+import { Body, CanActivate, ConflictException, Controller, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
+import { IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
+import { Database } from '../../database/database.module'
+import { audit, requireRole, Tenants, Tx } from '../../database/tenant'
+import type { Identity } from '../auth/auth.service'
+import { Actor, SessionGuard } from '../auth/session.guard'
+import { PaymentInput, payments, plan, requestPayment } from './billing'
+import { Notifications } from './notifications'
+
+class ReadInput { @ValidateIf(o=>o.ids!=='all') @IsArray() @IsUUID('all',{each:true}) ids!:string[]|'all' }
+class Manage {
+  @IsOptional() @IsIn(['active','trial','suspended','cancelled']) status?:string
+  @IsOptional() @IsString() @MaxLength(80) planId?:string
+  @IsOptional() @IsISO8601() trialEndsAt?:string
+}
+class Settlement { @IsIn(['confirmed','rejected']) decision!:'confirmed'|'rejected' }
+@Controller('organisations/:org')
+@UseGuards(SessionGuard)
+class WorkspaceOperations {
+  constructor(private tenants:Tenants) {}
+  @Get('subscription') subscription(@Actor() a:Identity,@Param('org') org:string) {
+    return this.tenants.run(a.userId,org,async(tx,c)=>{
+      requireRole(c,'OWNER')
+      const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:c.organisationId},include:{plan:true}})
+      return {organisationId:c.organisationId,planId:s.plan.name.toLowerCase(),status:s.status==='TRIAL'?'trialing':s.status.toLowerCase(),
+        trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{not:'deactivated'}}})}
+    })
+  }
+  @Get('payments') list(@Actor() a:Identity,@Param('org') org:string) {
+    return this.tenants.run(a.userId,org,async(tx,c)=>{requireRole(c,'OWNER');return payments(tx,c.organisationId)})
+  }
+  @Post('payments') submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:PaymentInput) {
+    return this.tenants.run(a.userId,org,(tx,c)=>requestPayment(tx,c,input))
+  }
+  @Get('notifications') notifications(@Actor() a:Identity,@Param('org') org:string) {
+    return this.tenants.run(a.userId,org,(tx,c)=>tx.notification.findMany({where:{organisationId:c.organisationId,membershipId:c.membershipId},orderBy:{createdAt:'desc'},take:200}))
+  }
+  @Post('notifications/read') @HttpCode(204) mark(@Actor() a:Identity,@Param('org') org:string,@Body() body:ReadInput) {
+    return this.tenants.run(a.userId,org,async(tx,c)=>{await tx.notification.updateMany({where:{organisationId:c.organisationId,
+      membershipId:c.membershipId,readAt:null,id:body.ids==='all'?undefined:{in:body.ids}},data:{readAt:new Date()}})})
+  }
+}
+@Injectable()
+class AdminGuard implements CanActivate {
+  canActivate(ctx:ExecutionContext) {return ctx.switchToHttp().getRequest().user?.platformAdmin===true}
+}
+@Injectable()
+export class PlatformService {
+  constructor(private db:Database) {}
+  async directory(a:Identity) {
+    if(!a.platformAdmin) throw new ForbiddenException()
+    return this.db.$queryRaw<{id:string}[]>`SELECT ws_admin_directory(${a.sessionId}::uuid) AS id`
+  }
+  async scoped<T>(a:Identity,id:string,work:(tx:Tx)=>Promise<T>) {
+    if(!a.platformAdmin) throw new ForbiddenException()
+    return this.db.$transaction(async tx=>{
+      const [ok]=await tx.$queryRaw<{allowed:boolean}[]>`SELECT EXISTS(SELECT FROM ws_admin_directory(${a.sessionId}::uuid) AS t(org) WHERE t.org=${id}::uuid) AS allowed`
+      if(!ok.allowed) throw new ForbiddenException()
+      await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
+      return work(tx)
+    })
+  }
+  async info(tx:Tx,id:string) {
+    const org=await tx.organisation.findUniqueOrThrow({where:{id}})
+    const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:id},include:{plan:true}})
+    return {id,name:org.name,slug:org.slug,contactEmail:org.contactEmail,registeredAt:org.createdAt,trialEndsAt:s.trialEndsAt,
+      planId:s.plan.name.toLowerCase(),status:org.status==='ACTIVE' && s.status==='TRIAL'?'trial':org.status.toLowerCase(),
+      employeeCount:await tx.employee.count({where:{organisationId:id,status:{not:'deactivated'}}})}
+  }
+  async change(a:Identity,id:string,input:Manage) {
+    return this.scoped(a,id,async tx=>{
+      await tx.$queryRaw`SELECT id FROM subscriptions WHERE organisation_id=${id}::uuid FOR UPDATE`
+      const target=input.planId?await plan(tx,input.planId):null
+      const before=await this.info(tx,id)
+      if(target?.employeeLimit!=null && before.employeeCount>target.employeeLimit) throw new ConflictException()
+      if(input.status) await tx.organisation.update({where:{id},data:{status:input.status==='trial'?'ACTIVE':input.status.toUpperCase()}})
+      await tx.subscription.update({where:{organisationId:id},data:{
+        ...(target && {planId:target.id,priceSnapshotMinor:target.priceMinor}),
+        ...(input.trialEndsAt && {trialEndsAt:new Date(input.trialEndsAt)}),
+        ...(input.status==='trial' && {status:'TRIAL'}),...(input.status==='cancelled' && {status:'CANCELLED'}),
+        ...(input.status==='active' && {status:'ACTIVE'}),
+      }})
+      await audit(tx,{organisationId:id,userId:a.userId},'platform.subscription_updated',id)
+      return this.info(tx,id)
+    })
+  }
+  async settle(a:Identity,org:string,id:string,decision:'confirmed'|'rejected') {
+    return this.scoped(a,org,async tx=>{
+      await tx.$queryRaw`SELECT id FROM payment_records WHERE organisation_id=${org}::uuid AND id=${id}::uuid FOR UPDATE`
+      const p=await tx.paymentRecord.findFirstOrThrow({where:{organisationId:org,id}})
+      if(p.status!==decision) {
+        if(p.status!=='awaiting_confirmation') throw new ConflictException()
+        if(decision==='confirmed') {
+          await tx.$queryRaw`SELECT id FROM subscriptions WHERE organisation_id=${org}::uuid FOR UPDATE`
+          const target=await tx.subscriptionPlan.findUniqueOrThrow({where:{id:p.planId}})
+          if(target.employeeLimit!==null && (await this.info(tx,org)).employeeCount>target.employeeLimit) throw new ConflictException()
+          await tx.$executeRaw`UPDATE subscriptions SET plan_id=${p.planId}::uuid,status='ACTIVE',price_snapshot_minor=${p.amountMinor},period_start=now(),
+            period_end=greatest(now(),coalesce(period_end,now()))+interval '1 month',updated_at=now() WHERE organisation_id=${org}::uuid AND id=${p.subscriptionId}::uuid`
+        }
+        await tx.paymentRecord.update({where:{id},data:{status:decision,confirmedBy:a.userId,reviewedAt:new Date()}})
+        await audit(tx,{organisationId:org,userId:a.userId},`platform.payment_${decision}`,id)
+      }
+      return (await payments(tx,org)).find(r=>r.id===id)
+    })
+  }
+}
+@Controller('platform')
+@UseGuards(SessionGuard,AdminGuard)
+class PlatformController {
+  constructor(private service:PlatformService,private db:Database) {}
+  @Get('organisations') async orgs(@Actor() a:Identity) {
+    return Promise.all((await this.service.directory(a)).map(({id})=>this.service.scoped(a,id,tx=>this.service.info(tx,id))))
+  }
+  @Patch('organisations/:id') edit(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Manage) {
+    return this.service.change(a,id,input)
+  }
+  @Get('payments') async list(@Actor() a:Identity) {
+    return (await Promise.all((await this.service.directory(a)).map(({id})=>this.service.scoped(a,id,tx=>payments(tx,id))))).flat()
+  }
+  @Post('payments/:id/review') async review(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Settlement) {
+    for(const org of await this.service.directory(a)) {
+      if(await this.service.scoped(a,org.id,tx=>tx.paymentRecord.count({where:{id,organisationId:org.id}})))
+        return this.service.settle(a,org.id,id,input.decision)
+    }
+    throw new NotFoundException()
+  }
+  @Get('health') async health() {
+    await this.db.ready()
+    return {checkedAt:new Date(),services:[{id:'api',name:'Application API',state:'operational'},{id:'db',name:'Attendance database',state:'operational'}]}
+  }
+}
+@Module({controllers:[WorkspaceOperations,PlatformController],providers:[AdminGuard,PlatformService,Notifications]})
+export class OperationsModule {}

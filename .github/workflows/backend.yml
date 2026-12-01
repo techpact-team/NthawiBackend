@@ -1,0 +1,176 @@
+name: Verify Nthawi API
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install locked dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure isolated testing environment
+        run: |
+          app=$(openssl rand -hex 24)
+          migration=$(openssl rand -hex 24)
+          postgres=$(openssl rand -hex 24)
+          credential=$(openssl rand -base64 32)
+
+          echo "::add-mask::$app"
+          echo "::add-mask::$migration"
+          echo "::add-mask::$postgres"
+          echo "::add-mask::$credential"
+
+          {
+            echo "POSTGRES_DB=nthawi_test"
+            echo "POSTGRES_PASSWORD=$postgres"
+            echo "APP_DB_PASSWORD=$app"
+            echo "MIGRATION_DB_PASSWORD=$migration"
+            echo "MIGRATION_DATABASE_URL=postgresql://nthawi_migrate:$migration@127.0.0.1:55432/nthawi_test"
+            echo "DATABASE_URL=postgresql://nthawi_app:$app@127.0.0.1:55432/nthawi_test?connection_limit=4"
+            echo "APP_ORIGIN=http://localhost:3000"
+            echo "CREDENTIAL_KEY=$credential"
+            echo "MAIL_FROM=test@nthawi.test"
+            echo "SMTP_URL=smtp://localhost:51025"
+            echo "MAILPIT_TEST_URL=http://127.0.0.1:58025"
+          } >> "$GITHUB_ENV"
+
+      - name: Start isolated test services
+        run: docker compose -p nthawi-ci -f backend/compose.yml up -d --wait db mail
+
+      - name: Apply database migrations
+        run: pnpm --filter @nthawi/api migrate
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Type checking
+        run: pnpm typecheck
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Integration tests
+        run: pnpm --filter @nthawi/api test:integration
+
+      - name: Production dependency audit
+        run: pnpm audit --prod --audit-level low
+
+      - name: Full dependency audit
+        run: pnpm audit --audit-level low
+
+      - name: Compile backend
+        run: pnpm build
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            -f backend/infrastructure/docker/api.Dockerfile \
+            -t nthawi-api:verified .
+
+      - name: Production container smoke test
+        run: |
+          set -eu
+
+          docker run -d \
+            --name nthawi-ci-api \
+            --network host \
+            -e NODE_ENV=production \
+            -e PORT=3001 \
+            -e DATABASE_URL \
+            -e CREDENTIAL_KEY \
+            -e MAIL_FROM \
+            -e SMTP_URL \
+            -e APP_ORIGIN=https://runtime.nthawi.test \
+            nthawi-api:verified
+
+          trap 'docker rm -f nthawi-ci-api >/dev/null 2>&1 || true' EXIT
+
+          ready=false
+
+          for i in $(seq 1 30); do
+            if curl -fsS \
+              http://127.0.0.1:3001/api/v1/health/ready; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+
+          if [ "$ready" != true ]; then
+            docker logs nthawi-ci-api
+            exit 1
+          fi
+
+          curl -fsS http://127.0.0.1:3001/api/v1/health/live
+          curl -fsS http://127.0.0.1:3001/api/v1/plans
+
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            http://127.0.0.1:3001/api/v1/auth/me)" = "401"
+
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            http://127.0.0.1:3001/api/v1/docs-json)" = "404"
+
+      - name: Save verified release image
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: docker save -o verified-image.tar nthawi-api:verified
+
+      - name: Retain verified image artifact
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: verified-api-image
+          path: verified-image.tar
+          retention-days: 3
+          compression-level: 0
+
+      - name: Clean up test services
+        if: always()
+        run: docker compose -p nthawi-ci -f backend/compose.yml down
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: verify
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-api-image
+
+      - name: Load verified image
+        run: docker load -i verified-image.tar
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publish verified release
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}-api
+          TAG: ${{ github.ref_name }}
+        run: |
+          docker tag nthawi-api:verified "${IMAGE,,}:$TAG"
+          docker push "${IMAGE,,}:$TAG"

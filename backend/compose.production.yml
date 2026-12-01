@@ -1,0 +1,80 @@
+# Standalone production file: do not merge development ports.
+name: nthawi
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    mem_limit: 1200m
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nthawi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?}
+    volumes:
+      - db:/var/lib/postgresql/data
+      - ./infrastructure/docker/20-roles.sh:/docker-entrypoint-initdb.d/20-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U postgres -d \"$${POSTGRES_DB}\""]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+  migrate:
+    profiles: ["release"]
+    image: ${API_IMAGE:?Set a reviewed image digest}
+    command: ["node","scripts/migrate.cjs"]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://${MIGRATION_DB_USER:-nthawi_migrate}:${MIGRATION_DB_PASSWORD:?}@db:5432/${POSTGRES_DB:-nthawi}
+    depends_on:
+      db: {condition: service_healthy}
+  api:
+    image: ${API_IMAGE:?}
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://${APP_DB_USER:-nthawi_app}:${APP_DB_PASSWORD:?}@db:5432/${POSTGRES_DB:-nthawi}
+      APP_ORIGIN: ${APP_ORIGIN:-https://${DOMAIN:?}}
+      CREDENTIAL_KEY: ${CREDENTIAL_KEY:?}
+      SMTP_URL: ${SMTP_URL:?}
+      MAIL_FROM: ${MAIL_FROM:?}
+      LOCATION_RETENTION_DAYS: ${LOCATION_RETENTION_DAYS:-14}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:-}
+      STORAGE_REGION: ${STORAGE_REGION:-}
+      STORAGE_ENDPOINT: ${STORAGE_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","node","-e","fetch('http://localhost:3001/api/v1/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  caddy:
+    image: caddy:2.10-alpine
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      DOMAIN: ${DOMAIN:?}
+    ports: ["80:80","443:443"]
+    volumes:
+      - ./infrastructure/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+  backup:
+    profiles: ["backup"]
+    build: ./infrastructure/backups
+    env_file: /etc/nthawi/backup.env
+    volumes:
+      - /etc/nthawi/restic-password:/run/secrets/restic-password:ro
+    environment:
+      PGHOST: db
+      PGDATABASE: ${POSTGRES_DB:-nthawi}
+      RESTIC_PASSWORD_FILE: /run/secrets/restic-password
+    depends_on:
+      db: {condition: service_healthy}
+volumes:
+  db:
+  caddy_data:
+  caddy_config:

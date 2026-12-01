@@ -1,0 +1,64 @@
+{
+  "name": "@nthawi/api",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "postinstall": "prisma generate",
+    "generate": "prisma generate",
+    "migrate": "node scripts/migrate.cjs",
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js",
+    "dev": "pnpm build && pnpm start",
+    "lint": "eslint src test scripts",
+    "test": "jest --runInBand --testPathIgnorePatterns=integration.spec.ts",
+    "test:integration": "jest --runInBand --testRegex=integration.spec.ts$"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.1.29",
+    "@nestjs/core": "11.1.29",
+    "@nestjs/passport": "11.0.5",
+    "@nestjs/platform-express": "11.1.29",
+    "@nestjs/schedule": "6.1.0",
+    "@nestjs/swagger": "11.4.8",
+    "@nestjs/terminus": "11.0.0",
+    "@prisma/client": "6.19.3",
+    "@sentry/node": "10.78.0",
+    "@aws-sdk/client-s3": "3.1178.0",
+    "@aws-sdk/s3-request-presigner": "3.1178.0",
+    "argon2": "0.44.0",
+    "class-transformer": "0.5.1",
+    "class-validator": "0.14.3",
+    "express": "5.3.0",
+    "helmet": "8.1.0",
+    "nodemailer": "10.6.1",
+    "otpauth": "9.4.1",
+    "passport": "0.7.0",
+    "passport-custom": "1.1.1",
+    "pino": "9.14.0",
+    "prisma": "6.19.3",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.5",
+    "@types/jest": "29.5.14",
+    "@types/node": "^24",
+    "@types/nodemailer": "7.0.4",
+    "@types/passport": "1.0.17",
+    "@types/supertest": "6.0.3",
+    "eslint": "^9.39.5",
+    "jest": "29.7.0",
+    "supertest": "7.1.4",
+    "ts-jest": "29.4.5",
+    "typescript": "5.7.3",
+    "typescript-eslint": "8.74.0"
+  },
+  "jest": {
+    "preset": "ts-jest",
+    "testEnvironment": "node"
+  }
+}

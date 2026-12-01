@@ -1,0 +1,491 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model RateLimitCounter {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  key       String   @unique
+  hits      Int
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([expiresAt])
+  @@map("rate_limit_counters")
+}
+
+model User {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  fullName String @map("full_name")
+  email String @unique
+  phone String?
+  passwordHash String @map("password_hash")
+  status String @default("PENDING")
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  lastLoginAt DateTime? @map("last_login_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  sessions Session[]
+  authTokens AuthToken[]
+  platformAdmin PlatformAdmin?
+  memberships Membership[]
+  @@map("users")
+}
+
+model Session {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  tokenHash String @unique @map("token_hash")
+  mfaVerified Boolean @default(false) @map("mfa_verified")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  @@index([userId])
+  @@map("sessions")
+}
+
+model AuthToken {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+  purpose String
+  tokenHash String @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([userId, purpose])
+  @@map("auth_tokens")
+}
+
+model PlatformAdmin {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String @unique @map("user_id") @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  status String @default("ACTIVE")
+  encryptedSecret String @map("encrypted_secret")
+  lastCounter BigInt @default(-1) @map("last_counter")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@map("platform_admins")
+}
+
+model AuthMail {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ciphertext String
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)
+  @@index([availableAt])
+  @@map("auth_mail")
+}
+
+model Organisation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String
+  slug String @unique
+  businessType String? @map("business_type")
+  contactEmail String @map("contact_email")
+  contactPhone String? @map("contact_phone")
+  timezone String @default("Africa/Blantyre")
+  currency String @default("MWK")
+  logoKey String? @map("logo_key")
+  status String @default("ACTIVE")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  memberships Membership[]
+  subscriptions Subscription[]
+  audit AuditLog[]
+  employees Employee[]
+  workplaces Workplace[]
+  schedules WorkSchedule[]
+  @@map("organisations")
+}
+
+model Membership {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  userId String @map("user_id") @db.Uuid
+  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
+  role String
+  status String @default("ACTIVE")
+  joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@unique([organisationId, userId])
+  employee Employee?
+  supervised SupervisorWorkplace[]
+  @@unique([organisationId, id])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model AuditLog {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  actorUserId String? @map("actor_user_id") @db.Uuid
+  action String
+  resourceId String @map("resource_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([organisationId, createdAt])
+  @@map("audit_logs")
+}
+
+model SubscriptionPlan {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name String
+  priceMinor Int? @map("price_minor")
+  currency String @default("MWK")
+  employeeLimit Int? @map("employee_limit")
+  workplaceLimit Int? @map("workplace_limit")
+  billingInterval String @default("MONTHLY") @map("billing_interval")
+  version Int @default(1)
+  status String @default("ACTIVE")
+  subscriptions Subscription[]
+  @@unique([name,version])
+  @@map("subscription_plans")
+}
+
+model Subscription {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @unique @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  planId String @map("plan_id") @db.Uuid
+  plan SubscriptionPlan @relation(fields:[planId],references:[id],onDelete:Restrict)
+  status String @default("TRIAL")
+  trialEndsAt DateTime? @map("trial_ends_at") @db.Timestamptz(3)
+  periodStart DateTime @default(now()) @map("period_start") @db.Timestamptz(3)
+  periodEnd DateTime? @map("period_end") @db.Timestamptz(3)
+  priceSnapshotMinor Int? @map("price_snapshot_minor")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@unique([organisationId,id])
+  @@map("subscriptions")
+}
+
+model Employee {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  membershipId String? @map("membership_id") @db.Uuid
+  membership Membership? @relation(fields:[organisationId,membershipId],references:[organisationId,id],onDelete:Restrict)
+  employeeCode String @map("employee_number")
+  fullName String @map("full_name")
+  email String
+  phone String?
+  position String @map("job_title")
+  role String @default("employee")
+  employmentStartDate DateTime @default(dbgenerated("CURRENT_DATE")) @map("employment_start_date") @db.Date
+  employmentEndDate DateTime? @map("employment_end_date") @db.Date
+  status String @default("invited")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  assignments EmployeeWorkplace[]
+  invitations Invitation[]
+  schedules ScheduleAssignment[]
+  shifts PlannedShift[]
+  @@unique([organisationId,id])
+  @@unique([organisationId,membershipId])
+  @@unique([organisationId,employeeCode])
+  @@unique([organisationId,email])
+  @@map("employees")
+}
+
+model Workplace {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  name String
+  address String
+  latitude Float
+  longitude Float
+  radiusMeters Int @default(50) @map("radius_metres")
+  maxAccuracyMetres Int @default(50) @map("max_accuracy_metres")
+  timezone String @default("Africa/Blantyre")
+  policyVersion Int @default(1) @map("policy_version")
+  status String @default("active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  credentials WorkplaceCredential[]
+  assignments EmployeeWorkplace[]
+  supervisors SupervisorWorkplace[]
+  shifts PlannedShift[]
+  @@unique([organisationId,id])
+  @@map("workplaces")
+}
+
+model WorkplaceCredential {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  workplaceId String @map("workplace_id") @db.Uuid
+  workplace Workplace @relation(fields:[organisationId,workplaceId],references:[organisationId,id],onDelete:Restrict)
+  qrTokenDigest String @map("qr_token_digest")
+  qrTokenCiphertext String @map("qr_token_ciphertext")
+  pinHash String @map("pin_hash")
+  credentialVersion Int @default(1) @map("credential_version")
+  status String @default("ACTIVE")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  @@unique([organisationId,workplaceId,credentialVersion])
+  @@map("workplace_credentials")
+}
+
+model SupervisorWorkplace {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  workplaceId String @map("workplace_id") @db.Uuid
+  workplace Workplace @relation(fields:[organisationId,workplaceId],references:[organisationId,id],onDelete:Restrict)
+  membership Membership @relation(fields:[organisationId,membershipId],references:[organisationId,id],onDelete:Restrict)
+  @@unique([organisationId,membershipId,workplaceId])
+  @@map("supervisor_workplaces")
+}
+
+model EmployeeWorkplace {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  employee Employee @relation(fields:[organisationId,employeeId],references:[organisationId,id],onDelete:Restrict)
+  workplaceId String @map("workplace_id") @db.Uuid
+  workplace Workplace @relation(fields:[organisationId,workplaceId],references:[organisationId,id],onDelete:Restrict)
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  effectiveTo DateTime? @map("effective_to") @db.Date
+  isPrimary Boolean @default(true) @map("is_primary")
+  @@index([organisationId,employeeId,effectiveFrom])
+  @@map("employee_workplaces")
+}
+
+model Invitation {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  employee Employee @relation(fields:[organisationId,employeeId],references:[organisationId,id],onDelete:Restrict)
+  email String
+  role String
+  tokenHash String @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([organisationId,employeeId])
+  @@map("invitations")
+}
+
+model WorkSchedule {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  organisation Organisation @relation(fields:[organisationId],references:[id],onDelete:Restrict)
+  name String
+  graceMinutes Int @default(0) @map("grace_period_minutes")
+  version Int @default(1)
+  status String @default("ACTIVE")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  days ScheduleDay[]
+  assignments ScheduleAssignment[]
+  @@unique([organisationId,id])
+  @@map("work_schedules")
+}
+model ScheduleDay {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  scheduleId String @map("schedule_id") @db.Uuid
+  schedule WorkSchedule @relation(fields:[organisationId,scheduleId],references:[organisationId,id],onDelete:Restrict)
+  dayOfWeek Int @map("day_of_week")
+  startTime DateTime @map("start_time") @db.Time(0)
+  endTime DateTime @map("end_time") @db.Time(0)
+  endsNextDay Boolean @map("ends_next_day")
+  breakMinutes Int @map("break_minutes")
+  isWorkingDay Boolean @default(true) @map("is_working_day")
+  @@unique([organisationId,scheduleId,dayOfWeek])
+  @@map("schedule_days")
+}
+model ScheduleAssignment {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  employee Employee @relation(fields:[organisationId,employeeId],references:[organisationId,id],onDelete:Restrict)
+  scheduleId String @map("schedule_id") @db.Uuid
+  schedule WorkSchedule @relation(fields:[organisationId,scheduleId],references:[organisationId,id],onDelete:Restrict)
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  effectiveTo DateTime? @map("effective_to") @db.Date
+  @@index([organisationId,employeeId,effectiveFrom])
+  @@map("schedule_assignments")
+}
+model PlannedShift {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  employee Employee @relation(fields:[organisationId,employeeId],references:[organisationId,id],onDelete:Restrict)
+  workplaceId String @map("workplace_id") @db.Uuid
+  workplace Workplace @relation(fields:[organisationId,workplaceId],references:[organisationId,id],onDelete:Restrict)
+  workDate DateTime @map("work_date") @db.Date
+  scheduledStartAt DateTime @map("scheduled_start_at") @db.Timestamptz(3)
+  scheduledEndAt DateTime @map("scheduled_end_at") @db.Timestamptz(3)
+  graceMinutes Int @map("grace_period_minutes")
+  plannedBreakMinutes Int @map("planned_break_minutes")
+  scheduleVersion Int @map("schedule_version")
+  timezone String
+  status String @default("PLANNED")
+  session AttendanceSession?
+  @@unique([organisationId,employeeId,workDate])
+  @@unique([organisationId,employeeId,workplaceId,id])
+  @@index([organisationId,workplaceId,workDate])
+  @@map("planned_shifts")
+}
+
+model AttendanceAttempt {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  workplaceId String? @map("workplace_id") @db.Uuid
+  plannedShiftId String? @map("planned_shift_id") @db.Uuid
+  action String
+  method String
+  clientRequestId String @map("client_request_id") @db.Uuid
+  requestFingerprint String @map("request_fingerprint")
+  serverReceivedAt DateTime @map("server_received_at") @db.Timestamptz(3)
+  deviceCapturedAt DateTime @map("device_captured_at") @db.Timestamptz(3)
+  latitude Float?
+  longitude Float?
+  accuracyMetres Float @map("accuracy_metres")
+  distanceMetres Float? @map("distance_metres")
+  configuredRadiusMetres Int? @map("configured_radius_metres")
+  maxAccuracyMetres Int? @map("max_accuracy_metres")
+  credentialVersion Int? @map("credential_version")
+  policyVersion Int? @map("policy_version")
+  verificationResult String @map("verification_result")
+  rejectionReason String? @map("rejection_reason")
+  receipt Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([organisationId,employeeId,clientRequestId])
+  @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
+  @@index([organisationId,serverReceivedAt])
+  @@map("attendance_attempts")
+}
+model AttendanceSession {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  workplaceId String @map("workplace_id") @db.Uuid
+  plannedShiftId String @map("planned_shift_id") @db.Uuid
+  shift PlannedShift @relation(fields:[organisationId,employeeId,workplaceId,plannedShiftId],references:[organisationId,employeeId,workplaceId,id],onDelete:Restrict)
+  workDate DateTime @map("work_date") @db.Date
+  checkInAt DateTime @map("check_in_at") @db.Timestamptz(3)
+  checkOutAt DateTime? @map("check_out_at") @db.Timestamptz(3)
+  grossDurationSeconds Int? @map("gross_duration_seconds")
+  minutesAfterStart Int @map("minutes_after_start")
+  sessionStatus String @map("session_status")
+  arrivalStatus String @map("arrival_status")
+  departureStatus String @default("NOT_RECORDED") @map("departure_status")
+  recordVersion Int @default(1) @map("record_version")
+  checkInMethod String @map("check_in_method")
+  checkOutMethod String? @map("check_out_method")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@unique([organisationId,employeeId,workplaceId,plannedShiftId],map:"one_session_per_shift")
+  @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
+  @@index([organisationId,workDate,sessionStatus])
+  @@map("attendance_sessions")
+}
+model AttendanceEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  workplaceId String @map("workplace_id") @db.Uuid
+  plannedShiftId String @map("planned_shift_id") @db.Uuid
+  attendanceAttemptId String? @unique @map("attendance_attempt_id") @db.Uuid
+  correctionId String? @map("correction_id") @db.Uuid
+  eventType String @map("event_type")
+  occurredAt DateTime @map("occurred_at") @db.Timestamptz(3)
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  verificationMethod String @map("verification_method")
+  actorUserId String @map("actor_user_id") @db.Uuid
+  adjustmentData Json? @map("adjustment_data")
+  @@index([organisationId,employeeId,plannedShiftId])
+  @@map("attendance_events")
+}
+model OutboxEvent {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  kind String
+  resourceId String @map("resource_id") @db.Uuid
+  recipientId String? @map("recipient_membership_id") @db.Uuid
+  workplaceId String? @map("workplace_id") @db.Uuid
+  attempts Int @default(0)
+  availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)
+  processedAt DateTime? @map("processed_at") @db.Timestamptz(3)
+  @@unique([organisationId,kind,resourceId])
+  @@map("outbox_events")
+}
+
+model AttendanceCorrection {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  workplaceId String @map("workplace_id") @db.Uuid
+  plannedShiftId String @map("planned_shift_id") @db.Uuid
+  attendanceSessionId String? @map("attendance_session_id") @db.Uuid
+  priorVersion Int @map("prior_version")
+  originalCheckInAt DateTime? @map("original_check_in_at") @db.Timestamptz(3)
+  originalCheckOutAt DateTime? @map("original_check_out_at") @db.Timestamptz(3)
+  requestedBy String @map("requested_by") @db.Uuid
+  type String @map("correction_type")
+  proposedCheckInAt DateTime? @map("proposed_check_in_at") @db.Timestamptz(3)
+  proposedCheckOutAt DateTime? @map("proposed_check_out_at") @db.Timestamptz(3)
+  reason String
+  status String @default("pending")
+  reviewedBy String? @map("reviewed_by") @db.Uuid
+  reviewComment String? @map("review_comment")
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
+  @@index([organisationId,status,createdAt])
+  @@map("attendance_corrections")
+}
+
+model Notification {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  membershipId String @map("membership_id") @db.Uuid
+  workplaceId String? @map("workplace_id") @db.Uuid
+  outboxId String @map("outbox_id") @db.Uuid
+  kind String
+  title String
+  body String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt DateTime? @map("read_at") @db.Timestamptz(3)
+  @@unique([organisationId,outboxId,membershipId])
+  @@index([organisationId,membershipId,createdAt])
+  @@map("notifications")
+}
+model PaymentRecord {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  subscriptionId String @map("subscription_id") @db.Uuid
+  planId String @map("plan_id") @db.Uuid
+  amountMinor Int @map("amount_minor")
+  currency String @default("MWK")
+  reference String
+  method String
+  status String @default("awaiting_confirmation")
+  confirmedBy String? @map("confirmed_by") @db.Uuid
+  reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([method,reference])
+  @@index([organisationId,createdAt])
+  @@map("payment_records")
+}
+model StoredFile {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  objectKey String @unique @map("object_key")
+  sizeBytes Int @map("size_bytes")
+  contentType String @map("content_type")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@map("stored_files")
+}
