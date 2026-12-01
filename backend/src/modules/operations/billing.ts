@@ -1,10 +1,14 @@
 import { ConflictException } from '@nestjs/common'
 import { IsIn, IsString, Length } from 'class-validator'
 import { audit, requireRole, Tx, Workspace } from '../../database/tenant'
+import { ApiProperty } from '@nestjs/swagger'
 
 export class PaymentInput {
+  @ApiProperty({ minLength: 2, maxLength: 80 })
   @IsString() @Length(2,80) planId!:string
+  @ApiProperty({ enum: ['bank_transfer','mobile_money_manual'] })
   @IsIn(['bank_transfer','mobile_money_manual']) method!:string
+  @ApiProperty({ minLength: 3, maxLength: 120 })
   @IsString() @Length(3,120) reference!:string
 }
 export async function plan(tx:Tx,name:string) {

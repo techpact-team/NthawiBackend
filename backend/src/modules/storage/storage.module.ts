@@ -7,6 +7,9 @@ import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
 import { AttendanceModule, RangeQuery, Register } from '../attendance/attendance.module'
 import { csvCell } from '../reports/reports.module'
+import { ApiOperation } from '@nestjs/swagger'
+import { ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiRangeQuery, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
+import { ExportCreatedResponse, ExportLinkResponse } from '../../common/api-contract.dto'
 
 @Injectable()
 class ExportStorage {
@@ -50,10 +53,13 @@ class ExportStorage {
 }
 @Controller('organisations/:org/exports')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class StorageController {
   constructor(private storage:ExportStorage) {}
-  @Post() export(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {return this.storage.export(a,org,q)}
-  @Get(':id') download(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {return this.storage.download(a,org,id)}
+  @Post() @ApiOrganisationPath() @ApiRangeQuery() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Generate and store an attendance CSV export (owner only).' }) @ApiContractResponse(201, ExportCreatedResponse, 'Stored CSV export identifier. Requires configured object storage.', { unavailable: true })
+  export(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {return this.storage.export(a,org,q)}
+  @Get(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Create a short-lived download link for an export (owner only).' }) @ApiContractResponse(200, ExportLinkResponse, 'Returns a pre-signed URL that expires after 60 seconds.', { unavailable: true })
+  download(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {return this.storage.download(a,org,id)}
 }
 @Module({imports:[AttendanceModule],controllers:[StorageController],providers:[ExportStorage]})
 export class StorageModule {}

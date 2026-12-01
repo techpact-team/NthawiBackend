@@ -6,6 +6,7 @@ import { Database } from '../src/database/database.module'
 import { Tenants } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
 import { seal } from '../src/common/secrets'
+import { expectOpenApiResponse } from './openapi-response.helper'
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 
@@ -50,6 +51,10 @@ it('confirms and rejects manual payments using a valid MFA administrator session
 
   try {
     await app.init()
+
+    const plans = await request(app.getHttpServer()).get('/api/v1/plans').expect(200)
+    expectOpenApiResponse('PlansController_plans', 200, plans.body)
+    expect(plans.body.find((item: { id: string }) => item.id === 'starter').monthlyPrice).toBe(12500)
 
     const db = app.get(Database)
     const tenants = app.get(Tenants)
@@ -135,6 +140,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     expect(directory.body).toEqual(expect.arrayContaining([
       expect.objectContaining({ id: org.id })
     ]))
+    expectOpenApiResponse('PlatformController_orgs', 200, directory.body)
 
     // Submit payment.
     const payment = {
@@ -150,6 +156,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
       .send(input)
 
     const first = await submit(payment).expect(201)
+    expectOpenApiResponse('WorkspaceOperations_submit', 201, first.body)
 
     expect(first.body).toMatchObject({
       planId: 'starter',
@@ -181,6 +188,8 @@ it('confirms and rejects manual payments using a valid MFA administrator session
       .set('Cookie', adminCookie)
       .send({ decision: 'confirmed' })
       .expect(201)
+
+    expectOpenApiResponse('PlatformController_review', 201, confirmed.body)
 
     expect(confirmed.body.status).toBe('confirmed')
 

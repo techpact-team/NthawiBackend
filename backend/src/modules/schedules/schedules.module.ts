@@ -7,14 +7,25 @@ import type { Identity } from '../auth/auth.service'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import { effective, localDate } from '../workforce/workforcescope'
 import { generateShifts } from './shifts'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiOperation } from '@nestjs/swagger'
+import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
+import { ScheduleResponse } from '../../common/api-contract.dto'
 
 class ScheduleInput {
+  @ApiProperty({ minLength: 1, maxLength: 120 })
   @IsString() @Length(1,120) name!: string
+  @ApiProperty({ type: [Number], minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 6 }, example: [1,2,3,4,5] })
   @IsArray() @ArrayUnique() @ArrayMinSize(1) @ArrayMaxSize(7) @IsInt({each:true}) @Min(0,{each:true}) @Max(6,{each:true}) days!:number[]
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', example: '08:00' })
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) startTime!:string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', example: '17:00' })
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) endTime!:string
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 })
   @IsInt() @Min(0) @Max(240) graceMinutes!:number
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 })
   @IsInt() @Min(0) @Max(240) breakMinutes!:number
+  @ApiPropertyOptional({ enum: [false], description: 'Flexible schedules are not supported by this API.' })
   @IsOptional() @Equals(false) flexible?:boolean
 }
 @Injectable()
@@ -58,12 +69,17 @@ export class Schedules {
 }
 @Controller('organisations/:org/schedules')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class SchedulesController {
   constructor(private tenants:Tenants,private schedules:Schedules) {}
-  @Get() list(@Actor() a:Identity,@Param('org') org:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.list(tx,c)) }
-  @Post() create(@Actor() a:Identity,@Param('org') org:string,@Body() input:ScheduleInput) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.save(tx,c,input)) }
-  @Put(':id') update(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:ScheduleInput) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.save(tx,c,input,id)) }
-  @Delete(':id') archive(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.archive(tx,c,id)) }
+  @Get() @ApiOrganisationPath() @ApiOperation({ summary: 'List schedules visible within the active organisation membership.' }) @ApiContractResponse(200, [ScheduleResponse], 'Schedules and their weekly work-day/time settings.')
+  list(@Actor() a:Identity,@Param('org') org:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.list(tx,c)) }
+  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create a work schedule (owner only).' }) @ApiContractResponse(201, ScheduleResponse, 'Created schedule.')
+  create(@Actor() a:Identity,@Param('org') org:string,@Body() input:ScheduleInput) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.save(tx,c,input)) }
+  @Put(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Replace a work schedule (owner only).' }) @ApiContractResponse(200, ScheduleResponse, 'Updated schedule.')
+  update(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:ScheduleInput) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.save(tx,c,input,id)) }
+  @Delete(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Archive an unused schedule (owner only).' }) @ApiContractNoContent(200, 'Archives the schedule. The existing handler returns an empty 200 response.')
+  archive(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.schedules.archive(tx,c,id)) }
 }
 @Module({controllers:[SchedulesController],providers:[Schedules],exports:[Schedules]})
 export class SchedulesModule {}

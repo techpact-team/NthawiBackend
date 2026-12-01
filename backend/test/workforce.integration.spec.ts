@@ -12,6 +12,8 @@ import { generateShifts } from '../src/modules/schedules/shifts'
 import { Attendance } from '../src/modules/attendance/attendance.service'
 import { AttemptInput } from '../src/modules/attendance/attempt.dto'
 import { Corrections } from '../src/modules/corrections/corrections.module'
+import request from 'supertest'
+import { expectOpenApiResponse } from './openapi-response.helper'
 
 describe('workforce', () => {
   let app: INestApplication
@@ -41,6 +43,22 @@ describe('workforce', () => {
     const raw=new URL(shared!.activationLink).searchParams.get('token')!
     await app.get(Invitations).redeem(raw,password)
     await expect(app.get(Invitations).redeem(raw,password)).rejects.toThrow()
+    const login=await request(app.getHttpServer()).post('/api/v1/auth/login')
+      .set({Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1'}).send({email:person.email,password}).expect(200)
+    const cookie=login.headers['set-cookie'][0].split(';')[0]
+    const context=await request(app.getHttpServer()).get(`/api/v1/organisations/${a.id}/attendance/me/today`)
+      .set('Cookie',cookie).expect(200)
+    expectOpenApiResponse('AttendanceController_context',200,context.body)
+    const rejected=await request(app.getHttpServer()).post(`/api/v1/organisations/${a.id}/attendance/attempts`)
+      .set({Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1',Cookie:cookie})
+      .send({clientRequestId:randomUUID(),action:'CHECK_IN',credential:{method:'QR',token:'A'.repeat(43)},
+        location:{latitude:w.latitude,longitude:w.longitude,accuracyMetres:5,capturedAt:new Date().toISOString()}})
+      .expect(201)
+    expect(rejected.body.success).toBe(false)
+    expectOpenApiResponse('AttendanceController_submit',201,rejected.body)
+    const receipt=await request(app.getHttpServer()).get(`/api/v1/organisations/${a.id}/attendance/attempts/${rejected.body.attemptId}`)
+      .set('Cookie',cookie).expect(200)
+    expectOpenApiResponse('AttendanceController_byId',200,receipt.body)
     const selfSites=await tenants.run(person.id,a.id,(tx,c)=>sites.list(tx,c))
     expect(selfSites[0].credentials).toBeNull()
     const snapshot=()=>run(async(tx,c)=>{

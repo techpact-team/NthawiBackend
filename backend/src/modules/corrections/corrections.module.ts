@@ -7,17 +7,29 @@ import { self } from '../attendance/attendance.service'
 import { arrival,departure } from '../attendance/policy'
 import { workplaceScope } from '../workforce/workforcescope'
 import { generateShifts } from '../schedules/shifts'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiOperation } from '@nestjs/swagger'
+import { ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
+import { CorrectionResponse } from '../../common/api-contract.dto'
 
 class Submit {
+  @ApiProperty({ format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$' })
   @Matches(/^\d{4}-\d\d-\d\d$/) date!:string
+  @ApiProperty({ enum: ['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record'] })
   @IsIn(['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record']) type!:string
+  @ApiProperty({ minLength: 5, maxLength: 2000 })
   @IsString() @Length(5,2000) reason!:string
+  @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional() @IsString() @MaxLength(2000) supportingInfo?:string
+  @ApiPropertyOptional({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', example: '08:15' })
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) proposedCheckIn?:string
+  @ApiPropertyOptional({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', example: '17:05' })
   @IsOptional() @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) proposedCheckOut?:string
 }
 class Review {
+  @ApiProperty({ enum: ['approved','rejected'] })
   @IsIn(['approved','rejected']) decision!:'approved'|'rejected'
+  @ApiPropertyOptional({ maxLength: 2000 })
   @IsOptional() @IsString() @MaxLength(2000) note?:string
 }
 @Injectable()
@@ -94,12 +106,17 @@ export class Corrections {
 }
 @Controller('organisations/:org/corrections')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class CorrectionsController {
   constructor(private tenants:Tenants,private corrections:Corrections) {}
-  @Get() list(@Actor() a:Identity,@Param('org') org:string) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.list(tx,c))}
-  @Get('me') mine(@Actor() a:Identity,@Param('org') org:string) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.list(tx,c,true))}
-  @Post() create(@Actor() a:Identity,@Param('org') org:string,@Body() body:Submit) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.submit(tx,c,body))}
-  @Post(':id/review') review(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() body:Review) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.review(tx,c,id,body))}
+  @Get() @ApiOrganisationPath() @ApiOperation({ summary: 'List correction requests visible to the current organisation role.' }) @ApiContractResponse(200, [CorrectionResponse], 'Correction records with proposals and append-only history.')
+  list(@Actor() a:Identity,@Param('org') org:string) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.list(tx,c))}
+  @Get('me') @ApiOrganisationPath() @ApiOperation({ summary: 'List correction requests submitted by the signed-in employee.' }) @ApiContractResponse(200, [CorrectionResponse], 'The employee’s own correction requests.')
+  mine(@Actor() a:Identity,@Param('org') org:string) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.list(tx,c,true))}
+  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Submit a correction request for a scheduled work date.' }) @ApiContractResponse(201, CorrectionResponse, 'Pending correction request; the original attendance values are retained as snapshots.')
+  create(@Actor() a:Identity,@Param('org') org:string,@Body() body:Submit) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.submit(tx,c,body))}
+  @Post(':id/review') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Approve or reject a correction (owner or scoped supervisor; not the requester).' }) @ApiContractResponse(201, CorrectionResponse, 'Updated request and review history. An approval applies the correction transactionally.')
+  review(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() body:Review) {return this.tenants.run(a.userId,org,(tx,c)=>this.corrections.review(tx,c,id,body))}
 }
 @Module({controllers:[CorrectionsController],providers:[Corrections]})
 export class CorrectionsModule {}

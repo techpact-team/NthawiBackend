@@ -1,0 +1,374 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+
+export class ApiErrorDetailResponse {
+  @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'RATE_LIMITED', 'UNAVAILABLE', 'SERVER_ERROR'] })
+  code!: string
+  @ApiProperty({ example: 'Check the supplied information.' }) message!: string
+}
+
+/** Public error envelope emitted by SafeErrors and the pre-routing write guard. */
+export class ApiErrorResponse {
+  @ApiProperty({ enum: [false] }) success!: false
+  @ApiProperty({ type: ApiErrorDetailResponse }) error!: ApiErrorDetailResponse
+  @ApiProperty({ example: 'Check the supplied information.' }) message!: string
+}
+
+export class HealthResponse {
+  @ApiProperty({ enum: ['ok'] }) status!: 'ok'
+}
+
+export class SafeUserResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty({ type: 'string', nullable: true }) phone!: string | null
+}
+
+export class MembershipResponse {
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty() organisationSlug!: string
+  @ApiProperty() organisationName!: string
+  @ApiProperty({ enum: ['owner', 'supervisor', 'employee'] }) role!: string
+  @ApiPropertyOptional({ format: 'uuid' }) employeeId?: string
+  @ApiProperty({ type: [String], items: { type: 'string', format: 'uuid' } }) workplaceIds!: string[]
+}
+
+export class AuthDescriptionResponse {
+  @ApiProperty({ type: SafeUserResponse }) user!: SafeUserResponse
+  @ApiProperty() platformAdmin!: boolean
+  @ApiProperty({ type: [MembershipResponse] }) memberships!: MembershipResponse[]
+}
+
+export class OrganisationResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() name!: string
+  @ApiProperty() slug!: string
+  @ApiProperty({ type: 'string', nullable: true }) businessType!: string | null
+  @ApiProperty() contactEmail!: string
+  @ApiProperty({ type: 'string', nullable: true }) contactPhone!: string | null
+  @ApiProperty() timezone!: string
+  @ApiProperty() currency!: string
+  @ApiProperty({ type: 'string', nullable: true }) logoKey!: string | null
+  @ApiProperty() status!: string
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) onboardingCompletedAt!: Date | null
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ format: 'date-time' }) updatedAt!: Date
+}
+
+export class WorkspaceSettingsResponse {
+  @ApiProperty({ enum: [5] }) pinLength!: 5
+  @ApiProperty() allowPinEntry!: boolean
+  @ApiProperty({ minimum: 1 }) minGpsAccuracyMeters!: number
+  @ApiProperty() notifyLateArrivals!: boolean
+  @ApiProperty() notifyMissedCheckouts!: boolean
+  @ApiProperty() notifyCorrectionRequests!: boolean
+  @ApiProperty() dailySummaryEmail!: boolean
+}
+
+export class WorkspaceDetailResponse extends OrganisationResponse {
+  @ApiProperty({ enum: ['Malawi'] }) country!: 'Malawi'
+  @ApiProperty({ enum: ['organisation', 'workplace', 'hours', 'employees', 'qr', 'done'] }) onboardingStep!: string
+  @ApiProperty({ type: WorkspaceSettingsResponse }) settings!: WorkspaceSettingsResponse
+  @ApiProperty({ type: 'string', nullable: true }) industry!: string | null
+}
+
+export class AuditLogResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) actorUserId!: string | null
+  @ApiProperty() action!: string
+  @ApiProperty({ format: 'uuid' }) resourceId!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+}
+
+export class PlanResponse {
+  @ApiProperty() id!: string
+  @ApiProperty() name!: string
+  @ApiProperty({ type: 'integer', minimum: 1, nullable: true }) maxEmployees!: number | null
+  @ApiProperty({ type: 'integer', minimum: 1 }) minEmployees!: number
+  @ApiProperty({ type: 'number', nullable: true, description: 'Monthly price in whole MWK. The configured minor-unit value is divided by 100; null indicates a plan with no fixed price.' }) monthlyPrice!: number | null
+}
+
+export class CredentialsResponse {
+  @ApiProperty({ description: 'The active QR credential. Treat as a secret.' }) qrToken!: string
+  @ApiPropertyOptional({ description: 'Returned only when the PIN is created or rotated; omitted on ordinary workplace reads.' }) pin?: string
+  @ApiProperty({ format: 'date-time' }) updatedAt!: Date
+}
+
+export class WorkplaceResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty() name!: string
+  @ApiProperty() address!: string
+  @ApiProperty({ minimum: -90, maximum: 90 }) latitude!: number
+  @ApiProperty({ minimum: -180, maximum: 180 }) longitude!: number
+  @ApiProperty({ type: 'integer', minimum: 1 }) radiusMeters!: number
+  @ApiProperty({ type: 'integer', minimum: 1 }) maxAccuracyMetres!: number
+  @ApiProperty() timezone!: string
+  @ApiProperty({ type: 'integer' }) policyVersion!: number
+  @ApiProperty({ enum: ['active', 'inactive'] }) status!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ format: 'date-time' }) updatedAt!: Date
+  @ApiProperty({ enum: [true] }) geofenceEnabled!: true
+  @ApiProperty({ type: CredentialsResponse, nullable: true }) credentials!: CredentialsResponse | null
+}
+
+export class EmployeeResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) membershipId!: string | null
+  @ApiProperty() employeeCode!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty({ type: 'string', nullable: true }) phone!: string | null
+  @ApiProperty() position!: string
+  @ApiProperty({ enum: ['employee', 'supervisor'] }) role!: string
+  @ApiProperty({ format: 'date' }) employmentStartDate!: Date
+  @ApiProperty({ type: 'string', format: 'date', nullable: true }) employmentEndDate!: Date | null
+  @ApiProperty() status!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ format: 'date-time' }) updatedAt!: Date
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) workplaceId!: string | null
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) scheduleId!: string | null
+  @ApiProperty({ type: [String], items: { type: 'string', format: 'uuid' } }) supervisedWorkplaceIds!: string[]
+}
+
+export class ScheduleResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty() name!: string
+  @ApiProperty({ type: [Number], items: { type: 'integer', minimum: 0, maximum: 6 } }) days!: number[]
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) startTime!: string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) endTime!: string
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 }) graceMinutes!: number
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 }) breakMinutes!: number
+  @ApiProperty({ enum: [false] }) flexible!: false
+  @ApiProperty({ type: 'integer' }) version!: number
+  @ApiProperty() status!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+}
+
+export class InvitationPreviewResponse {
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty() organisationName!: string
+  @ApiProperty({ enum: ['employee', 'supervisor'] }) role!: string
+}
+
+export class ActivationLinkResponse {
+  @ApiProperty({ format: 'uri', description: 'Invitation link; valid for 48 hours.' }) activationLink!: string
+}
+
+export class AttendanceEventResponse {
+  @ApiProperty({ format: 'date-time' }) at!: string
+  @ApiProperty({ enum: ['qr', 'pin', 'correction'] }) method!: string
+  @ApiProperty({ enum: ['verified', 'corrected'] }) verification!: string
+}
+
+export class AttendanceRecordResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) plannedShiftId!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ format: 'uuid' }) employeeId!: string
+  @ApiProperty({ format: 'uuid' }) workplaceId!: string
+  @ApiProperty({ format: 'date' }) date!: string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) scheduledStart!: string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) scheduledEnd!: string
+  @ApiProperty({ type: 'integer', minimum: 0 }) graceMinutes!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) breakMinutes!: number
+  @ApiProperty() timezone!: string
+  @ApiProperty({ format: 'date-time' }) scheduledStartAt!: string
+  @ApiProperty({ format: 'date-time' }) scheduledEndAt!: string
+  @ApiProperty({ enum: ['on_time', 'late', 'absent', 'not_checked_in', 'not_due'] }) attendanceStatus!: string
+  @ApiProperty({ enum: ['ON_TIME', 'LATE', 'NOT_RECORDED'] }) arrivalStatus!: string
+  @ApiProperty({ type: 'string', enum: ['OPEN', 'COMPLETED', 'INCOMPLETE'], nullable: true }) sessionStatus!: string | null
+  @ApiProperty({ type: 'integer', minimum: 0, nullable: true }) grossDurationSeconds!: number | null
+  @ApiPropertyOptional({ type: AttendanceEventResponse }) checkIn?: AttendanceEventResponse
+  @ApiPropertyOptional({ type: AttendanceEventResponse }) checkOut?: AttendanceEventResponse
+}
+
+export class AttendanceReceiptWorkplaceResponse {
+  @ApiProperty() name!: string
+}
+
+export class AcceptedAttendanceReceiptDataResponse {
+  @ApiProperty({ format: 'uuid' }) attemptId!: string
+  @ApiProperty({ format: 'uuid' }) attendanceId!: string
+  @ApiProperty({ enum: ['CHECK_IN', 'CHECK_OUT'] }) action!: string
+  @ApiProperty({ enum: ['ACCEPTED'] }) verificationStatus!: 'ACCEPTED'
+  @ApiProperty({ enum: ['QR', 'PIN'] }) method!: string
+  @ApiProperty({ type: 'number', minimum: 0 }) distanceMetres!: number
+  @ApiProperty({ type: AttendanceReceiptWorkplaceResponse }) workplace!: AttendanceReceiptWorkplaceResponse
+  @ApiProperty() timezone!: string
+  @ApiProperty({ enum: ['ON_TIME', 'LATE'] }) attendanceStatus!: string
+  @ApiProperty({ type: AttendanceRecordResponse }) record!: AttendanceRecordResponse
+}
+
+export class AcceptedAttendanceReceiptResponse {
+  @ApiProperty({ enum: [true] }) success!: true
+  @ApiProperty({ type: AcceptedAttendanceReceiptDataResponse }) data!: AcceptedAttendanceReceiptDataResponse
+}
+
+export class AttendanceRejectionErrorResponse {
+  @ApiProperty({ enum: ['invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin', 'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy', 'duplicate_check_in'] })
+  code!: string
+  @ApiProperty() canRetry!: boolean
+  @ApiProperty() canRequestCorrection!: boolean
+}
+
+export class RejectedAttendanceReceiptResponse {
+  @ApiProperty({ enum: [false] }) success!: false
+  @ApiProperty({ format: 'uuid' }) attemptId!: string
+  @ApiProperty({ enum: ['REJECTED', 'REVIEW_REQUIRED'] }) verificationStatus!: string
+  @ApiProperty({ type: AttendanceRejectionErrorResponse }) error!: AttendanceRejectionErrorResponse
+}
+
+export class AttendanceAttemptListItemResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ format: 'uuid' }) employeeId!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) workplaceId!: string | null
+  @ApiProperty({ format: 'date-time' }) serverReceivedAt!: Date
+  @ApiProperty({ format: 'date-time' }) at!: Date
+  @ApiProperty({ enum: ['check_in', 'check_out'] }) action!: string
+  @ApiProperty({ type: 'string', nullable: true }) rejectionReason!: string | null
+  @ApiProperty({ type: 'string', nullable: true }) reason!: string | null
+  @ApiProperty({ type: 'number', nullable: true }) distanceMeters!: number | null
+}
+
+export class AttendanceOrganisationContextResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() name!: string
+  @ApiProperty() slug!: string
+  @ApiProperty() timezone!: string
+  @ApiProperty({ enum: [5] }) pinLength!: 5
+  @ApiProperty() allowPinEntry!: boolean
+}
+
+export class AttendanceContextResponse {
+  @ApiProperty({ type: EmployeeResponse }) employee!: EmployeeResponse
+  @ApiProperty({ type: WorkplaceResponse, nullable: true }) workplace!: WorkplaceResponse | null
+  @ApiProperty({ type: ScheduleResponse, nullable: true }) schedule!: ScheduleResponse | null
+  @ApiProperty({ type: AttendanceOrganisationContextResponse }) organisation!: AttendanceOrganisationContextResponse
+}
+
+export class CorrectionHistoryItemResponse {
+  @ApiProperty() action!: string
+  @ApiProperty({ format: 'date-time' }) at!: Date
+  @ApiProperty({ type: 'string', format: 'uuid' }) actorName!: string
+  @ApiPropertyOptional({ type: 'string', nullable: true }) note?: string | null
+}
+
+export class CorrectionResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ format: 'uuid' }) employeeId!: string
+  @ApiProperty({ format: 'uuid' }) workplaceId!: string
+  @ApiProperty({ format: 'uuid' }) plannedShiftId!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) attendanceSessionId!: string | null
+  @ApiProperty({ type: 'integer' }) priorVersion!: number
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) originalCheckInAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) originalCheckOutAt!: Date | null
+  @ApiProperty({ format: 'uuid' }) requestedBy!: string
+  @ApiProperty() type!: string
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) proposedCheckInAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) proposedCheckOutAt!: Date | null
+  @ApiProperty() reason!: string
+  @ApiProperty({ enum: ['pending', 'approved', 'rejected'] }) status!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) reviewedBy!: string | null
+  @ApiProperty({ type: 'string', nullable: true }) reviewComment!: string | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) reviewedAt!: Date | null
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ format: 'date' }) date!: string
+  @ApiProperty({ format: 'date-time' }) submittedAt!: Date
+  @ApiPropertyOptional({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) proposedCheckIn?: string
+  @ApiPropertyOptional({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) proposedCheckOut?: string
+  @ApiProperty({ type: [CorrectionHistoryItemResponse] }) history!: CorrectionHistoryItemResponse[]
+}
+
+export class DashboardSummaryResponse {
+  @ApiProperty({ type: 'integer', minimum: 0 }) expected!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) checkedIn!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) onTime!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) late!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) absent!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) overdue!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) notYet!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) working!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) incomplete!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) checkedOut!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) grossDurationSeconds!: number
+  @ApiProperty({ type: 'number', nullable: true }) attendancePercent!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) punctualityPercent!: number | null
+}
+
+export class DashboardTrendResponse extends DashboardSummaryResponse {
+  @ApiProperty({ format: 'date' }) date!: string
+  @ApiProperty({ format: 'uuid' }) workplaceId!: string
+}
+
+export class SubscriptionResponse {
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty() planId!: string
+  @ApiProperty({ enum: ['trialing', 'active', 'suspended', 'cancelled', 'expired'] }) status!: string
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) trialEndsAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) currentPeriodEnd!: Date | null
+  @ApiProperty({ type: 'integer', minimum: 0 }) activeEmployees!: number
+}
+
+export class PaymentResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty() organisationName!: string
+  @ApiProperty() planId!: string
+  @ApiProperty({ type: 'number', minimum: 0, description: 'Payment amount in whole MWK; the stored minor-unit amount is divided by 100.' }) amount!: number
+  @ApiProperty({ enum: ['bank_transfer', 'mobile_money_manual'] }) method!: string
+  @ApiProperty() reference!: string
+  @ApiProperty({ enum: ['awaiting_confirmation', 'confirmed', 'rejected'] }) status!: string
+  @ApiProperty({ format: 'date-time' }) submittedAt!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) reviewedAt!: Date | null
+}
+
+export class NotificationResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ format: 'uuid' }) membershipId!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) workplaceId!: string | null
+  @ApiProperty({ format: 'uuid' }) outboxId!: string
+  @ApiProperty() kind!: string
+  @ApiProperty() title!: string
+  @ApiProperty() body!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) readAt!: Date | null
+}
+
+export class PlatformOrganisationResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() name!: string
+  @ApiProperty() slug!: string
+  @ApiProperty({ format: 'email' }) contactEmail!: string
+  @ApiProperty({ format: 'date-time' }) registeredAt!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) trialEndsAt!: Date | null
+  @ApiProperty() planId!: string
+  @ApiProperty() status!: string
+  @ApiProperty({ type: 'integer', minimum: 0 }) employeeCount!: number
+}
+
+export class PlatformHealthServiceResponse {
+  @ApiProperty() id!: string
+  @ApiProperty() name!: string
+  @ApiProperty({ enum: ['operational'] }) state!: 'operational'
+}
+
+export class PlatformHealthResponse {
+  @ApiProperty({ format: 'date-time' }) checkedAt!: Date
+  @ApiProperty({ type: [PlatformHealthServiceResponse] }) services!: PlatformHealthServiceResponse[]
+}
+
+export class ExportCreatedResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+}
+
+export class ExportLinkResponse {
+  @ApiProperty({ format: 'uri', description: 'A pre-signed download URL valid for 60 seconds.' }) url!: string
+}
