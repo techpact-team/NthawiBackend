@@ -76,7 +76,10 @@ function schemaErrors(value: unknown, schema: Schema, path: string): string[] {
     if (schema.pattern && !new RegExp(schema.pattern).test(value)) errors.push(`${path} does not match pattern`)
     if (schema.format === 'uuid' && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) errors.push(`${path} is not a UUID`)
     if (schema.format === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) errors.push(`${path} is not a date`)
-    if (schema.format === 'date-time' && !Number.isFinite(Date.parse(value))) errors.push(`${path} is not a date-time`)
+    if (schema.format === 'date-time' &&
+      (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value) || !Number.isFinite(Date.parse(value)))) {
+      errors.push(`${path} is not a date-time`)
+    }
     if (schema.format === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) errors.push(`${path} is not an email`)
     if (schema.format === 'uri') {
       try { new URL(value) } catch { errors.push(`${path} is not a URI`) }

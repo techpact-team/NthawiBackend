@@ -9276,12 +9276,12 @@
             ]
           },
           "employmentStartDate": {
-            "format": "date",
-            "type": "string"
+            "type": "string",
+            "format": "date-time"
           },
           "employmentEndDate": {
             "type": "string",
-            "format": "date",
+            "format": "date-time",
             "nullable": true
           },
           "status": {

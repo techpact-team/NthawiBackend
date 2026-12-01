@@ -123,8 +123,8 @@ export class EmployeeResponse {
   @ApiProperty({ type: 'string', nullable: true }) phone!: string | null
   @ApiProperty() position!: string
   @ApiProperty({ enum: ['employee', 'supervisor'] }) role!: string
-  @ApiProperty({ format: 'date' }) employmentStartDate!: Date
-  @ApiProperty({ type: 'string', format: 'date', nullable: true }) employmentEndDate!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time' }) employmentStartDate!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) employmentEndDate!: Date | null
   @ApiProperty() status!: string
   @ApiProperty({ format: 'date-time' }) createdAt!: Date
   @ApiProperty({ format: 'date-time' }) updatedAt!: Date

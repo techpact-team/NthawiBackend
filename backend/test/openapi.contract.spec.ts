@@ -7,7 +7,7 @@ import type { operations } from '../src/generated/api-types'
 type Operation = {
   operationId: string
   security?: Record<string, unknown>[]
-  parameters?: { name: string; in: string; required?: boolean }[]
+  parameters?: { name: string; in: string; required?: boolean; schema?: { type?: string; format?: string } }[]
   requestBody?: { content?: Record<string, { schema?: { $ref?: string } }> }
   responses?: Record<string, { content?: Record<string, unknown> }>
 }
@@ -104,7 +104,7 @@ describe('generated OpenAPI contract completeness', () => {
       PlanResponse: { maxEmployees: { type: 'integer' }, monthlyPrice: { type: 'number' } },
       EmployeeResponse: {
         membershipId: { type: 'string', format: 'uuid' }, phone: { type: 'string' },
-        employmentEndDate: { type: 'string', format: 'date' }, workplaceId: { type: 'string', format: 'uuid' },
+        employmentEndDate: { type: 'string', format: 'date-time' }, workplaceId: { type: 'string', format: 'uuid' },
         scheduleId: { type: 'string', format: 'uuid' },
       },
       AttendanceRecordResponse: { sessionStatus: { type: 'string' }, grossDurationSeconds: { type: 'integer' } },
@@ -158,6 +158,42 @@ describe('generated OpenAPI contract completeness', () => {
         }
       }
     }
+
+    const responseDateFormats: Record<string, Record<string, 'date' | 'date-time'>> = {
+      OrganisationResponse: { onboardingCompletedAt: 'date-time', createdAt: 'date-time', updatedAt: 'date-time' },
+      WorkplaceResponse: { createdAt: 'date-time', updatedAt: 'date-time' },
+      CredentialsResponse: { updatedAt: 'date-time' },
+      EmployeeResponse: {
+        employmentStartDate: 'date-time', employmentEndDate: 'date-time', createdAt: 'date-time', updatedAt: 'date-time',
+      },
+      ScheduleResponse: { createdAt: 'date-time' },
+      AttendanceEventResponse: { at: 'date-time' },
+      AttendanceRecordResponse: { date: 'date', scheduledStartAt: 'date-time', scheduledEndAt: 'date-time' },
+      AttendanceAttemptListItemResponse: { serverReceivedAt: 'date-time', at: 'date-time' },
+      CorrectionHistoryItemResponse: { at: 'date-time' },
+      CorrectionResponse: {
+        date: 'date', originalCheckInAt: 'date-time', originalCheckOutAt: 'date-time',
+        proposedCheckInAt: 'date-time', proposedCheckOutAt: 'date-time', reviewedAt: 'date-time',
+        createdAt: 'date-time', submittedAt: 'date-time',
+      },
+      AuditLogResponse: { createdAt: 'date-time' },
+      SubscriptionResponse: { trialEndsAt: 'date-time', currentPeriodEnd: 'date-time' },
+      PaymentResponse: { submittedAt: 'date-time', reviewedAt: 'date-time' },
+      NotificationResponse: { createdAt: 'date-time', readAt: 'date-time' },
+      PlatformOrganisationResponse: { registeredAt: 'date-time', trialEndsAt: 'date-time' },
+      PlatformHealthResponse: { checkedAt: 'date-time' },
+      DashboardTrendResponse: { date: 'date' },
+    }
+    for (const [schemaName, fields] of Object.entries(responseDateFormats)) {
+      const schema = componentSchema(saved, schemaName)
+      for (const [fieldName, format] of Object.entries(fields)) {
+        expect(schema.properties?.[fieldName]).toMatchObject({ type: 'string', format })
+      }
+    }
+    expect(componentSchema(saved, 'EmployeeResponse').required).toEqual(expect.arrayContaining([
+      'employmentStartDate', 'employmentEndDate',
+    ]))
+    expect(componentSchema(saved, 'Submit').properties?.date).toMatchObject({ type: 'string', format: 'date' })
   })
 
   it('matches runtime response requiredness, nullability, receipt discriminators and money units', () => {
@@ -255,6 +291,10 @@ describe('generated OpenAPI contract completeness', () => {
       const operation = operations(saved).find(item => item.key === key)?.operation
       expect(operation).toBeDefined()
       for (const name of ['from', 'to']) expect(operation?.parameters?.some(p => p.in === 'query' && p.name === name && p.required)).toBe(true)
+      for (const name of ['from', 'to']) {
+        expect(operation?.parameters?.find(p => p.in === 'query' && p.name === name)?.schema)
+          .toMatchObject({ type: 'string', format: 'date' })
+      }
       for (const name of ['workplaceId', 'employeeId']) expect(operation?.parameters?.some(p => p.in === 'query' && p.name === name && !p.required)).toBe(true)
     }
     const reportExport = (saved.paths['/api/v1/organisations/{org}/reports/export'] as unknown as Record<string, Operation>).get!

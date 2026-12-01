@@ -43,11 +43,14 @@ describe('workforce', () => {
     const raw=new URL(shared!.activationLink).searchParams.get('token')!
     await app.get(Invitations).redeem(raw,password)
     await expect(app.get(Invitations).redeem(raw,password)).rejects.toThrow()
+    await run(tx=>tx.employee.update({where:{id:e.id},data:{employmentEndDate:new Date('2099-12-31T00:00:00.000Z')}}))
     const login=await request(app.getHttpServer()).post('/api/v1/auth/login')
       .set({Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1'}).send({email:person.email,password}).expect(200)
     const cookie=login.headers['set-cookie'][0].split(';')[0]
     const context=await request(app.getHttpServer()).get(`/api/v1/organisations/${a.id}/attendance/me/today`)
       .set('Cookie',cookie).expect(200)
+    expect(context.body.employee.employmentStartDate).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
+    expect(context.body.employee.employmentEndDate).toBe('2099-12-31T00:00:00.000Z')
     expectOpenApiResponse('AttendanceController_context',200,context.body)
     const rejected=await request(app.getHttpServer()).post(`/api/v1/organisations/${a.id}/attendance/attempts`)
       .set({Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1',Cookie:cookie})
