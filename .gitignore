@@ -38,3 +38,8 @@ backup-drills/
 # Operating system files
 .DS_Store
 Thumbs.db
+# Track backup infrastructure source files only
+!/backend/infrastructure/backups/
+/backend/infrastructure/backups/*
+!/backend/infrastructure/backups/Dockerfile
+!/backend/infrastructure/backups/backup.sh
