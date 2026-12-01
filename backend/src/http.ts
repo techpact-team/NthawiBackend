@@ -73,7 +73,10 @@ export async function createApp() {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }))
   app.useGlobalFilters(new SafeErrors())
   if (!config.production) {
-    const spec = new DocumentBuilder().setTitle('nthawi').setVersion('1').addCookieAuth('ws_session').build()
+    const spec = new DocumentBuilder().setTitle('Nthawi API').setVersion('1')
+      .setDescription('Nthawi API v1. Protected operations use the HTTP-only ws_session cookie and are scoped to the caller’s active organisation membership. Platform administration requires a session created with a valid single-use TOTP code. Every write request must include X-Nthawi-Request: 1 (the legacy X-WorkSure-Request: 1 is also accepted); writes are additionally checked against APP_ORIGIN.')
+      .addCookieAuth('ws_session', { type: 'apiKey', in: 'cookie', name: 'ws_session', description: 'Opaque HTTP-only session cookie; set by POST /api/v1/auth/login.' }, 'ws_session')
+      .build()
     SwaggerModule.setup('api/v1/docs', app, SwaggerModule.createDocument(app, spec))
   }
   return app

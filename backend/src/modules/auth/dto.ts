@@ -1,21 +1,30 @@
 import { Transform } from 'class-transformer'
 import { IsEmail, IsOptional, IsString, Length, Matches, MaxLength } from 'class-validator'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 export class EmailInput {
+  @ApiProperty({ format: 'email', maxLength: 254, example: 'alex@example.com' })
   @IsEmail() @MaxLength(254)
   @Transform(({ value }) => typeof value === 'string' ? value.trim().toLowerCase() : value)
   email!: string
 }
 export class RegisterInput extends EmailInput {
+  @ApiProperty({ minLength: 2, maxLength: 120, example: 'Alex Banda' })
   @IsString() @Length(2, 120) fullName!: string
+  @ApiProperty({ minLength: 12, maxLength: 128, format: 'password', writeOnly: true, example: 'a-long-passphrase' })
   @IsString() @Length(12, 128) password!: string
+  @ApiPropertyOptional({ minLength: 2, maxLength: 120, example: 'Nthawi Services' })
   @IsOptional() @IsString() @Length(2, 120) organisationName?: string
 }
 export class LoginInput extends EmailInput {
+  @ApiProperty({ minLength: 1, maxLength: 128, format: 'password', writeOnly: true })
   @IsString() @Length(1, 128) password!: string
+  @ApiPropertyOptional({ pattern: '^\\d{6}$', description: 'Required for platform administrator accounts.' })
   @IsOptional() @Matches(/^\d{6}$/) otp?: string
 }
 export class ConsumeToken {
+  @ApiProperty({ pattern: '^[a-zA-Z0-9_-]{43}$', writeOnly: true })
   @Matches(/^[a-zA-Z0-9_-]{43}$/) token!: string
+  @ApiProperty({ minLength: 12, maxLength: 128, format: 'password', writeOnly: true })
   @IsString() @Length(12, 128) password!: string
 }

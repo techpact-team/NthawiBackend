@@ -14,11 +14,19 @@ import { Schedules, SchedulesModule } from '../schedules/schedules.module'
 import { Attendance, closeMissing, self } from './attendance.service'
 import { record } from './records'
 import { AttemptInput } from './attempt.dto'
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiOperation } from '@nestjs/swagger'
+import { ApiContractOneOfResponse, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiRangeQuery, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
+import { AcceptedAttendanceReceiptResponse, AttendanceAttemptListItemResponse, AttendanceContextResponse, AttendanceRecordResponse, RejectedAttendanceReceiptResponse } from '../../common/api-contract.dto'
 
 export class RangeQuery {
+  @ApiProperty({ format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Inclusive local work date.' })
   @Matches(/^\d{4}-\d\d-\d\d$/) from!:string
+  @ApiProperty({ format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Inclusive local work date; the span may not exceed 366 days.' })
   @Matches(/^\d{4}-\d\d-\d\d$/) to!:string
+  @ApiPropertyOptional({ format: 'uuid' })
   @IsOptional() @IsUUID() workplaceId?:string
+  @ApiPropertyOptional({ format: 'uuid', description: 'Ignored for employee memberships; supervisors are scoped to assigned workplaces.' })
   @IsOptional() @IsUUID() employeeId?:string
 }
 export function dates(q:RangeQuery) {
@@ -61,27 +69,35 @@ export class Register {
 }
 @Controller('organisations/:org')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class AttendanceController {
   constructor(private tenants:Tenants,private attendance:Attendance,private register:Register) {}
-  @Post('attendance/attempts') submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:AttemptInput) {
+  @Post('attendance/attempts') @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Submit an attendance clock attempt.' , description: 'HTTP 201 means the attempt was durably processed. A business rejection is returned as success:false with a receipt and does not create or change an attendance record.' }) @ApiContractOneOfResponse(201, [AcceptedAttendanceReceiptResponse, RejectedAttendanceReceiptResponse], 'Accepted clock event or persisted business-rejection receipt.')
+  submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:AttemptInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.submit(tx,c,input))
   }
-  @Get('attendance/attempts/by-request/:id') byRequest(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
+  @Get('attendance/attempts/by-request/:id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Retrieve the signed-in employee’s attempt receipt by client request ID.' }) @ApiContractOneOfResponse(200, [AcceptedAttendanceReceiptResponse, RejectedAttendanceReceiptResponse], 'Previously persisted attempt receipt.')
+  byRequest(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.receipt(tx,c,id,true))
   }
-  @Get('attendance/attempts/:id') byId(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
+  @Get('attendance/attempts/:id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Retrieve the signed-in employee’s attempt receipt by attempt ID.' }) @ApiContractOneOfResponse(200, [AcceptedAttendanceReceiptResponse, RejectedAttendanceReceiptResponse], 'Previously persisted attempt receipt.')
+  byId(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.receipt(tx,c,id,false))
   }
-  @Get('attendance/me/today') context(@Actor() a:Identity,@Param('org') org:string) {
+  @Get('attendance/me/today') @ApiOrganisationPath() @ApiOperation({ summary: 'Read the current employee’s workplace and schedule context.' }) @ApiContractResponse(200, AttendanceContextResponse, 'Current employee, assigned workplace and schedule. Missing assignments are null.')
+  context(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.register.context(tx,c))
   }
-  @Get('attendance/me/history') history(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
+  @Get('attendance/me/history') @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'Read the signed-in employee’s attendance history for an inclusive local-date range.' }) @ApiContractResponse(200, [AttendanceRecordResponse], 'Attendance records and planned shifts in the date range.')
+  history(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.register.rows(tx,c,q,true))
   }
-  @Get(['attendance','attendance/live','attendance/records','timesheets']) rows(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
+  @Get(['attendance','attendance/live','attendance/records','timesheets']) @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'Read attendance records for an inclusive local-date range.' }) @ApiContractResponse(200, [AttendanceRecordResponse], 'Role-scoped attendance records; optional employee and workplace filters apply.')
+  rows(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.register.rows(tx,c,q))
   }
-  @Get('attendance-attempts') attempts(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
+  @Get('attendance-attempts') @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'List persisted attendance attempts that were rejected or require review.' }) @ApiContractResponse(200, [AttendanceAttemptListItemResponse], 'Unaccepted attempt metadata. Successful verified attempts are omitted.')
+  attempts(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
       const {gte,lte}=dates(q)
       const sites=await tx.workplace.findMany({where:await workplaceScope(tx,c),select:{id:true}})

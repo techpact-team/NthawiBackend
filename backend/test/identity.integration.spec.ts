@@ -3,6 +3,7 @@ import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { createApp } from '../src/http'
 import { AuthMail } from '../src/modules/auth/mail'
+import { expectOpenApiResponse } from './openapi-response.helper'
 
 describe('verified identity and session lifecycle', () => {
   let app: INestApplication
@@ -31,16 +32,19 @@ describe('verified identity and session lifecycle', () => {
     throw Error('Expected transactional message was not delivered')
   }
   it('delivers one-time links, requires activation and revokes sessions after reset and logout', async () => {
-    await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401)
+    const anonymous = await request(app.getHttpServer()).get('/api/v1/auth/me').expect(401)
+    expectOpenApiResponse('AuthController_me', 401, anonymous.body)
     await post('register').send({ fullName: 'Identity Test', email, password }).expect(202)
     await post('login').send({ email, password }).expect(401)
     const token = await mailToken('Activate your nthawi account')
     await post('verify-email').send({ token, password }).expect(204)
     await post('verify-email').send({ token, password }).expect(400)
     const login = await post('login').send({ email, password }).expect(200)
+    expectOpenApiResponse('AuthController_login', 200, login.body)
     expect(login.headers['set-cookie'][0]).toContain('HttpOnly')
     const cookie = login.headers['set-cookie'][0].split(';')[0]
-    await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+    const current = await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
+    expectOpenApiResponse('AuthController_me', 200, current.body)
     await post('forgot-password').send({ email }).expect(202)
     const reset = { token: await mailToken('Reset your nthawi password'), password: randomUUID() }
     await post('reset-password').send(reset).expect(204)

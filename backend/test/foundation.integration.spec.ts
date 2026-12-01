@@ -1,6 +1,7 @@
 import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { createApp } from '../src/http'
+import { expectOpenApiResponse } from './openapi-response.helper'
 
 describe('real PostgreSQL/PostGIS startup', () => {
   let app: INestApplication
@@ -11,7 +12,8 @@ describe('real PostgreSQL/PostGIS startup', () => {
   })
   afterAll(async () => { await app?.close() })
   it.each(['live', 'ready'])('serves %s', async (probe) => {
-    await request(app.getHttpServer()).get(`/api/v1/health/${probe}`).expect(200, { status: 'ok' })
+    const response = await request(app.getHttpServer()).get(`/api/v1/health/${probe}`).expect(200, { status: 'ok' })
+    expectOpenApiResponse(probe === 'live' ? 'HealthController_live' : 'HealthController_ready', 200, response.body)
   })
   it.each(['X-Nthawi-Request', 'X-WorkSure-Request'])('allows credentialed preflight with %s from the client origin', async header => {
     await request(app.getHttpServer()).options('/api/v1/auth/login')

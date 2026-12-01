@@ -6,19 +6,27 @@ import type { Identity } from '../auth/auth.service'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import { PaymentInput, payments, plan, requestPayment } from './billing'
 import { Notifications } from './notifications'
+import { ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
+import { NotificationResponse, PaymentResponse, PlatformHealthResponse, PlatformOrganisationResponse, SubscriptionResponse } from '../../common/api-contract.dto'
 
-class ReadInput { @ValidateIf(o=>o.ids!=='all') @IsArray() @IsUUID('all',{each:true}) ids!:string[]|'all' }
+class ReadInput { @ApiProperty({ oneOf: [{type:'array',items:{type:'string',format:'uuid'}},{type:'string',enum:['all']}], description: 'Use all to mark every current notification as read.' }) @ValidateIf(o=>o.ids!=='all') @IsArray() @IsUUID('all',{each:true}) ids!:string[]|'all' }
 class Manage {
+  @ApiPropertyOptional({ enum: ['active','trial','suspended','cancelled'] })
   @IsOptional() @IsIn(['active','trial','suspended','cancelled']) status?:string
+  @ApiPropertyOptional({ maxLength: 80 })
   @IsOptional() @IsString() @MaxLength(80) planId?:string
+  @ApiPropertyOptional({ format: 'date-time' })
   @IsOptional() @IsISO8601() trialEndsAt?:string
 }
-class Settlement { @IsIn(['confirmed','rejected']) decision!:'confirmed'|'rejected' }
+class Settlement { @ApiProperty({ enum: ['confirmed','rejected'] }) @IsIn(['confirmed','rejected']) decision!:'confirmed'|'rejected' }
 @Controller('organisations/:org')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class WorkspaceOperations {
   constructor(private tenants:Tenants) {}
-  @Get('subscription') subscription(@Actor() a:Identity,@Param('org') org:string) {
+  @Get('subscription') @ApiOrganisationPath() @ApiOperation({ summary: 'Read subscription state and employee usage (owner only).' }) @ApiContractResponse(200, SubscriptionResponse, 'Current subscription period and active employee count.')
+  subscription(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
       requireRole(c,'OWNER')
       const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:c.organisationId},include:{plan:true}})
@@ -26,16 +34,20 @@ class WorkspaceOperations {
         trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{not:'deactivated'}}})}
     })
   }
-  @Get('payments') list(@Actor() a:Identity,@Param('org') org:string) {
+  @Get('payments') @ApiOrganisationPath() @ApiOperation({ summary: 'List manual payment submissions (owner only).' }) @ApiContractResponse(200, [PaymentResponse], 'Payment records ordered by submission time.')
+  list(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{requireRole(c,'OWNER');return payments(tx,c.organisationId)})
   }
-  @Post('payments') submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:PaymentInput) {
+  @Post('payments') @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Submit a manual payment reference (owner only).' , description: 'This records a payment for review; it does not initiate a transfer.' }) @ApiContractResponse(201, PaymentResponse, 'Created or idempotently reused payment record in awaiting_confirmation state.')
+  submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:PaymentInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>requestPayment(tx,c,input))
   }
-  @Get('notifications') notifications(@Actor() a:Identity,@Param('org') org:string) {
+  @Get('notifications') @ApiOrganisationPath() @ApiOperation({ summary: 'List the current membership’s latest notifications.' }) @ApiContractResponse(200, [NotificationResponse], 'Newest notifications first, capped at 200.')
+  notifications(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>tx.notification.findMany({where:{organisationId:c.organisationId,membershipId:c.membershipId},orderBy:{createdAt:'desc'},take:200}))
   }
-  @Post('notifications/read') @HttpCode(204) mark(@Actor() a:Identity,@Param('org') org:string,@Body() body:ReadInput) {
+  @Post('notifications/read') @HttpCode(204) @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Mark notification IDs or all current notifications as read.' }) @ApiContractNoContent(204, 'Updates the current membership’s read timestamps.')
+  mark(@Actor() a:Identity,@Param('org') org:string,@Body() body:ReadInput) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{await tx.notification.updateMany({where:{organisationId:c.organisationId,
       membershipId:c.membershipId,readAt:null,id:body.ids==='all'?undefined:{in:body.ids}},data:{readAt:new Date()}})})
   }
@@ -106,25 +118,31 @@ export class PlatformService {
 }
 @Controller('platform')
 @UseGuards(SessionGuard,AdminGuard)
+@ApiCookieSession('Requires an active platform administrator session established with a valid, single-use TOTP code during login.')
 class PlatformController {
   constructor(private service:PlatformService,private db:Database) {}
-  @Get('organisations') async orgs(@Actor() a:Identity) {
+  @Get('organisations') @ApiOperation({ summary: 'List organisations in the platform administrator’s live access directory.' }) @ApiContractResponse(200, [PlatformOrganisationResponse], 'Organisation metadata limited by the database administrator directory.')
+  async orgs(@Actor() a:Identity) {
     return Promise.all((await this.service.directory(a)).map(({id})=>this.service.scoped(a,id,tx=>this.service.info(tx,id))))
   }
-  @Patch('organisations/:id') edit(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Manage) {
+  @Patch('organisations/:id') @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Update an accessible organisation subscription (platform administrator MFA session required).' }) @ApiContractResponse(200, PlatformOrganisationResponse, 'Updated organisation and subscription metadata.')
+  edit(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Manage) {
     return this.service.change(a,id,input)
   }
-  @Get('payments') async list(@Actor() a:Identity) {
+  @Get('payments') @ApiOperation({ summary: 'List manual payment records for organisations in the administrator directory.' }) @ApiContractResponse(200, [PaymentResponse], 'Accessible organisation payment records.')
+  async list(@Actor() a:Identity) {
     return (await Promise.all((await this.service.directory(a)).map(({id})=>this.service.scoped(a,id,tx=>payments(tx,id))))).flat()
   }
-  @Post('payments/:id/review') async review(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Settlement) {
+  @Post('payments/:id/review') @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Confirm or reject a pending manual payment (platform administrator MFA session required).' }) @ApiContractResponse(201, PaymentResponse, 'Reviewed payment record. Confirmation updates the organisation subscription; no payment transfer is initiated.')
+  async review(@Actor() a:Identity,@Param('id',ParseUUIDPipe) id:string,@Body() input:Settlement) {
     for(const org of await this.service.directory(a)) {
       if(await this.service.scoped(a,org.id,tx=>tx.paymentRecord.count({where:{id,organisationId:org.id}})))
         return this.service.settle(a,org.id,id,input.decision)
     }
     throw new NotFoundException()
   }
-  @Get('health') async health() {
+  @Get('health') @ApiOperation({ summary: 'Read live platform API and database health (platform administrator MFA session required).' }) @ApiContractResponse(200, PlatformHealthResponse, 'Current health indicator response.')
+  async health() {
     await this.db.ready()
     return {checkedAt:new Date(),services:[{id:'api',name:'Application API',state:'operational'},{id:'db',name:'Attendance database',state:'operational'}]}
   }

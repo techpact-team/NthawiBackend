@@ -14,6 +14,9 @@
     "start": "node dist/main.js",
     "dev": "pnpm build && pnpm start",
     "lint": "eslint src test scripts",
+    "openapi": "pnpm build && node scripts/generate-openapi.cjs && node scripts/generate-api-types.cjs",
+    "api-types": "node scripts/generate-api-types.cjs",
+    "contract:check": "jest --runInBand test/openapi.contract.spec.ts",
     "test": "jest --runInBand --testPathIgnorePatterns=integration.spec.ts",
     "test:integration": "jest --runInBand --testRegex=integration.spec.ts$"
   },

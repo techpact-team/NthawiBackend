@@ -3,6 +3,9 @@ import { Tenants } from '../../database/tenant'
 import { AttendanceModule, RangeQuery, Register } from '../attendance/attendance.module'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
+import { ApiOperation } from '@nestjs/swagger'
+import { ApiContractCsv, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiRangeQuery } from '../../common/api-contract.decorators'
+import { DashboardSummaryResponse, DashboardTrendResponse } from '../../common/api-contract.dto'
 
 type Rows=Awaited<ReturnType<Register['rows']>>
 export function summary(rows:Rows) {
@@ -21,12 +24,14 @@ export function csvCell(value:unknown) {
 }
 @Controller('organisations/:org')
 @UseGuards(SessionGuard)
+@ApiCookieSession()
 class ReportsController {
   constructor(private tenants:Tenants,private register:Register) {}
-  @Get('dashboard/summary') total(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
+  @Get('dashboard/summary') @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'Summarize attendance for an inclusive local-date range.' }) @ApiContractResponse(200, DashboardSummaryResponse, 'Counts, duration totals and nullable percentage metrics.')
+  total(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,async(tx,c)=>summary(await this.register.rows(tx,c,q)))
   }
-  @Get(['reports/attendance','reports/punctuality','reports/working-hours'])
+  @Get(['reports/attendance','reports/punctuality','reports/working-hours']) @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'Read daily attendance metrics grouped by date and workplace.' }) @ApiContractResponse(200, [DashboardTrendResponse], 'Daily role-scoped summaries. The three route names currently return the same summary fields.')
   trends(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
       const groups=new Map<string,Rows>()
@@ -38,7 +43,7 @@ class ReportsController {
       return [...groups.values()].map(rows=>({date:rows[0].date,workplaceId:rows[0].workplaceId,...summary(rows)}))
     })
   }
-  @Get('reports/export') @Header('Content-Type','text/csv; charset=utf-8') @Header('Content-Disposition','attachment; filename="attendance.csv"')
+  @Get('reports/export') @Header('Content-Type','text/csv; charset=utf-8') @Header('Content-Disposition','attachment; filename="attendance.csv"') @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'Download attendance rows as CSV.' }) @ApiContractCsv('CSV attachment with work date, employee/workplace IDs, attendance state, event timestamps and elapsed seconds.')
   export(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
       const rows=await this.register.rows(tx,c,q)
