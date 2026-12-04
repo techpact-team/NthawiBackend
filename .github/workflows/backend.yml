@@ -102,6 +102,11 @@ jobs:
             backend/infrastructure/scripts/release.sh
           ! bash backend/infrastructure/scripts/release.sh >/dev/null 2>&1
           ! bash backend/infrastructure/scripts/release.sh ghcr.io/example/nthawi-api:v0.1.0 >/dev/null 2>&1
+          api_zero=$(printf '0%.0s' {1..64})
+          frontend_one=$(printf '1%.0s' {1..64})
+          ! bash backend/infrastructure/scripts/release.sh \
+            "ghcr.io/example/nthawi-api@sha256:${api_zero}" \
+            "ghcr.io/example/nthawi-web@sha256:${frontend_one}" >/dev/null 2>&1
 
       - name: Verify production Compose configuration
         shell: bash
@@ -252,6 +257,29 @@ jobs:
             echo "ERROR: backup profile must fail when backup.env is missing" >&2
             exit 1
           fi
+
+      - name: Verify Caddy host routing
+        shell: bash
+        run: |
+          set -euo pipefail
+          node -e '
+            const fs = require("node:fs");
+            const caddy = fs.readFileSync("backend/infrastructure/caddy/Caddyfile", "utf8");
+            const hosts = ["{$DOMAIN}", "{$WEB_DOMAIN}", "{$ADMIN_DOMAIN}"];
+            for (const host of hosts) {
+              if (!caddy.includes(host + " {")) throw new Error("Missing explicit host block: " + host);
+            }
+            for (const target of ["reverse_proxy api:3001", "reverse_proxy web:3000", "reverse_proxy admin:3000"]) {
+              if (!caddy.includes(target)) throw new Error("Missing route: " + target);
+            }
+            if (caddy.indexOf("reverse_proxy web:3000") < caddy.indexOf("reverse_proxy api:3001") ||
+                caddy.indexOf("reverse_proxy admin:3000") < caddy.indexOf("reverse_proxy api:3001")) {
+              throw new Error("API host block must remain first");
+            }
+            if ((caddy.match(/reverse_proxy /g) || []).length !== 3) {
+              throw new Error("Caddy must contain exactly three private upstream routes");
+            }
+          '
 
       - uses: pnpm/action-setup@v4
 
@@ -562,6 +590,7 @@ jobs:
             -e MAIL_FROM \
             -e SMTP_URL \
             -e APP_ORIGIN=https://runtime.nthawi.test \
+            -e ADMIN_ORIGIN=https://admin.runtime.nthawi.test \
             nthawi-api:verified
 
           trap 'docker rm -f nthawi-ci-api >/dev/null 2>&1 || true' EXIT
@@ -591,6 +620,33 @@ jobs:
           test "$(curl -s -o /dev/null -w '%{http_code}' \
             http://127.0.0.1:3001/api/v1/docs-json)" = "404"
 
+          # Platform login must reject the ordinary origin before checking credentials.
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'X-Nthawi-Request: 1' \
+            -H 'Origin: https://runtime.nthawi.test' \
+            -d '{"email":"nobody@example.test","password":"invalid","otp":"000000"}' \
+            http://127.0.0.1:3001/api/v1/platform/auth/login)" = "403"
+
+          # The exact administrative origin reaches credential verification (401 for an unknown account).
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'X-Nthawi-Request: 1' \
+            -H 'Origin: https://admin.runtime.nthawi.test' \
+            -d '{"email":"nobody@example.test","password":"invalid","otp":"000000"}' \
+            http://127.0.0.1:3001/api/v1/platform/auth/login)" = "401"
+
+          # Missing MFA on the administrative route must not create a session.
+          test "$(curl -s -o /dev/null -w '%{http_code}' \
+            -X POST \
+            -H 'Content-Type: application/json' \
+            -H 'X-Nthawi-Request: 1' \
+            -H 'Origin: https://admin.runtime.nthawi.test' \
+            -d '{"email":"nobody@example.test","password":"invalid"}' \
+            http://127.0.0.1:3001/api/v1/platform/auth/login)" = "400"
+
       - name: Save verified release image
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         run: docker save -o verified-image.tar nthawi-api:verified
@@ -608,6 +664,8 @@ jobs:
         if: always()
         run: docker compose -p nthawi-ci -f backend/compose.yml down
 
+  # Tag-triggered GHCR publication only. Production deployment is a separate,
+  # manually approved workflow_dispatch; publishing a release candidate never deploys.
   publish:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: verify

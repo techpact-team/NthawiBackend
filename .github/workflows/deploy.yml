@@ -1,8 +1,9 @@
-name: Deploy reviewed API image
+name: Deploy reviewed API and frontend images
 on:
   workflow_dispatch:
     inputs:
       api: {description: 'Verified API image including sha256 digest', required: true}
+      frontend: {description: 'Verified frontend image including sha256 digest (used by web and admin)', required: true}
       environment:
         description: 'Select the production deployment environment'
         type: environment
@@ -20,6 +21,7 @@ jobs:
         shell: bash
         env:
           API: ${{ inputs.api }}
+          FRONTEND: ${{ inputs.frontend }}
           REPO: ghcr.io/${{ github.repository }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           KEY: ${{ secrets.DEPLOY_KEY }}
@@ -30,8 +32,11 @@ jobs:
           : "${KEY:?Missing production environment secret DEPLOY_KEY}"
           : "${KNOWN_HOSTS:?Missing production environment secret DEPLOY_KNOWN_HOSTS}"
           [[ ! "$HOST" =~ [[:space:]] ]]
+          digest_re='^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$'
           [[ "$API" == "${REPO,,}-api@sha256:"* ]]
-          [[ "$API" =~ ^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$ ]]
+          [[ "$API" =~ $digest_re ]]
+          [[ "$FRONTEND" == "${REPO,,}-web@sha256:"* ]]
+          [[ "$FRONTEND" =~ $digest_re ]]
           umask 077
           mkdir -p ~/.ssh
           printf '%s\n' "${KEY//$'\r'/}" > ~/.ssh/deploy
@@ -44,4 +49,4 @@ jobs:
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=20 \
             -i ~/.ssh/deploy "$HOST" \
-            "if [ \"\$(id -u)\" -eq 0 ]; then /opt/nthawi/infrastructure/scripts/release.sh '${API}'; else sudo -n /opt/nthawi/infrastructure/scripts/release.sh '${API}'; fi"
+            "if [ \"\$(id -u)\" -eq 0 ]; then /opt/nthawi/infrastructure/scripts/release.sh '${API}' '${FRONTEND}'; else sudo -n /opt/nthawi/infrastructure/scripts/release.sh '${API}' '${FRONTEND}'; fi"
