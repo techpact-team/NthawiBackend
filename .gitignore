@@ -16,11 +16,14 @@ yarn-error.log*
 # Environment variables
 .env*
 !.env.example
+*.env
 
 # Sensitive reports and database backups
 attendance-report.csv
 backups/
 backup-drills/
+restic-password*
+restic-repo/
 *.dump
 *.backup
 *.sql.gz

@@ -1,0 +1,122 @@
+import { randomUUID } from 'node:crypto'
+import request from 'supertest'
+import { createApp } from '../src/http'
+import { Database } from '../src/database/database.module'
+import { Tenants, Tx, Workspace } from '../src/database/tenant'
+import { hashPassword } from '../src/modules/auth/auth.service'
+import { Workplaces } from '../src/modules/workforce/workplaces.service'
+import { Schedules } from '../src/modules/schedules/schedules.module'
+
+it('serves employee context and history from the same scoped records used by reports and CSV', async () => {
+  if (!new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test')) throw Error('Use an isolated *_test database.')
+  const app = await createApp()
+  try {
+    await app.init()
+    const db = app.get(Database), tenants = app.get(Tenants)
+    const password = randomUUID(), passwordHash = await hashPassword(password)
+    const makeUser = (name:string) => db.user.create({data:{email:`${randomUUID()}@employee-data.test`,fullName:name,passwordHash,
+      status:'ACTIVE',emailVerifiedAt:new Date()}})
+    const owner = await makeUser('Data Owner'), first = await makeUser('First Employee'), second = await makeUser('Second Employee')
+    const org = await tenants.create(owner.id,'Employee data consistency')
+    const run = <T>(work:(tx:Tx,c:Workspace)=>Promise<T>) => tenants.run(owner.id,org.id,work)
+    const member1 = await run(tx=>tx.membership.create({data:{organisationId:org.id,userId:first.id,role:'EMPLOYEE'}}))
+    const member2 = await run(tx=>tx.membership.create({data:{organisationId:org.id,userId:second.id,role:'EMPLOYEE'}}))
+    const addEmployee = (membershipId:string,user:{id:string;email:string;fullName:string},employeeCode:string) => run(tx=>tx.employee.create({data:{
+      organisationId:org.id,membershipId,employeeCode,fullName:user.fullName,email:user.email,position:'Staff',role:'employee',
+      employmentStartDate:new Date('2000-01-01'),status:'active',
+    }}))
+    const employee1 = await addEmployee(member1.id,first,'DATA-1'), employee2 = await addEmployee(member2.id,second,'DATA-2')
+    const site = await run((tx,c)=>app.get(Workplaces).save(tx,c,{name:'Data workplace',address:'Test',latitude:-13.95,longitude:33.78,locationSource:'MANUAL_MAP'}))
+    const schedule = await run((tx,c)=>app.get(Schedules).save(tx,c,{name:'Data schedule',days:[0,1,2,3,4,5,6],
+      startTime:'08:00',endTime:'17:00',graceMinutes:10,breakMinutes:30}))
+    for (const employee of [employee1,employee2]) {
+      await run(tx=>tx.employeeWorkplace.create({data:{organisationId:org.id,employeeId:employee.id,workplaceId:site.id,effectiveFrom:new Date('2000-01-01')}}))
+      await run(tx=>tx.scheduleAssignment.create({data:{organisationId:org.id,employeeId:employee.id,scheduleId:schedule.id,effectiveFrom:new Date('2000-01-01')}}))
+    }
+    const dates = await run(tx=>tx.$queryRaw<{older:Date;newer:Date;today:Date}[]>`
+      SELECT (now() AT TIME ZONE timezone)::date-3 AS older,(now() AT TIME ZONE timezone)::date-2 AS newer,
+        (now() AT TIME ZONE timezone)::date AS today FROM organisations WHERE id=${org.id}::uuid`)
+    const olderDate = dates[0].older, newerDate = dates[0].newer
+    const olderKey = olderDate.toISOString().slice(0,10), newerKey = newerDate.toISOString().slice(0,10)
+    const shift = async(employeeId:string,workDate:Date) => run(async tx=>{
+      const [row] = await tx.$queryRaw<{start:Date;end:Date}[]>`
+        SELECT (${workDate}::date+time '08:00') AT TIME ZONE 'Africa/Blantyre' AS start,
+          (${workDate}::date+time '17:00') AT TIME ZONE 'Africa/Blantyre' AS end`
+      return tx.plannedShift.create({data:{organisationId:org.id,employeeId,workplaceId:site.id,workDate,
+        scheduledStartAt:row.start,scheduledEndAt:row.end,graceMinutes:10,plannedBreakMinutes:30,scheduleVersion:1,
+        timezone:'Africa/Blantyre',status:'PLANNED'}})
+    })
+    const completedShift = await shift(employee1.id,olderDate), incompleteShift = await shift(employee1.id,newerDate), secondShift = await shift(employee2.id,olderDate)
+    const completedStart = new Date(+completedShift.scheduledStartAt+5*60_000), completedEnd = new Date(+completedShift.scheduledStartAt+8*3600_000)
+    const completedSeconds = Math.floor((+completedEnd-+completedStart)/1000)
+    await run(tx=>tx.attendanceSession.create({data:{organisationId:org.id,employeeId:employee1.id,workplaceId:site.id,
+      plannedShiftId:completedShift.id,workDate:olderDate,checkInAt:completedStart,checkOutAt:completedEnd,grossDurationSeconds:completedSeconds,
+      minutesAfterStart:5,sessionStatus:'COMPLETED',arrivalStatus:'ON_TIME',departureStatus:'ON_TIME',recordVersion:2,
+      checkInMethod:'QR',checkOutMethod:'QR'}}))
+    await run(tx=>tx.attendanceSession.create({data:{organisationId:org.id,employeeId:employee1.id,workplaceId:site.id,
+      plannedShiftId:incompleteShift.id,workDate:newerDate,checkInAt:new Date(+incompleteShift.scheduledStartAt+3*60_000),
+      grossDurationSeconds:null,minutesAfterStart:3,sessionStatus:'INCOMPLETE',arrivalStatus:'ON_TIME',recordVersion:2,checkInMethod:'QR'}}))
+    await run(tx=>tx.attendanceSession.create({data:{organisationId:org.id,employeeId:employee2.id,workplaceId:site.id,
+      plannedShiftId:secondShift.id,workDate:olderDate,checkInAt:new Date(+secondShift.scheduledStartAt+30*60_000),
+      checkOutAt:new Date(+secondShift.scheduledStartAt+8*3600_000),grossDurationSeconds:27_000,minutesAfterStart:30,
+      sessionStatus:'COMPLETED',arrivalStatus:'LATE',departureStatus:'ON_TIME',recordVersion:2,checkInMethod:'PIN',checkOutMethod:'PIN'}}))
+
+    const headers = {Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1'}
+    const login = async(user:{email:string}) => {
+      const response = await request(app.getHttpServer()).post('/api/v1/auth/login').set(headers).send({email:user.email,password}).expect(200)
+      return {...headers,Cookie:response.headers['set-cookie'][0].split(';')[0]}
+    }
+    const ownerHeaders = await login(owner), employeeHeaders = await login(first), secondHeaders = await login(second)
+    const root = `/api/v1/organisations/${org.id}`
+    const onboarding = await request(app.getHttpServer()).get(`${root}/onboarding`).set(ownerHeaders).expect(200)
+    expect(onboarding.body.country).toBeNull()
+    expect(onboarding.body.settings).toMatchObject({minGpsAccuracyMeters:null,notifyLateArrivals:null,
+      notifyMissedCheckouts:null,notifyCorrectionRequests:null,dailySummaryEmail:null})
+    const context = await request(app.getHttpServer()).get(`${root}/attendance/me/today`).set(employeeHeaders).expect(200)
+    expect(context.body).toMatchObject({employee:{id:employee1.id},workplace:{id:site.id},schedule:{id:schedule.id},
+      organisation:{attendanceSecurity:'optional'},date:dates[0].today.toISOString().slice(0,10)})
+    expect(context.body).toHaveProperty('records')
+    expect(context.body).toHaveProperty('openSession')
+    expect(context.body.records.every((row:{employeeId:string})=>row.employeeId===employee1.id)).toBe(true)
+
+    const query = `from=${olderKey}&to=${newerKey}`
+    const personal = await request(app.getHttpServer()).get(`${root}/attendance/me/history?${query}`).set(employeeHeaders).expect(200)
+    expect(personal.body).toHaveLength(2)
+    expect(personal.body.every((row:{employeeId:string})=>row.employeeId===employee1.id)).toBe(true)
+    const completed = personal.body.find((row:{plannedShiftId:string})=>row.plannedShiftId===completedShift.id)
+    const incomplete = personal.body.find((row:{plannedShiftId:string})=>row.plannedShiftId===incompleteShift.id)
+    expect(completed).toMatchObject({reportDate:olderKey,sessionStatus:'COMPLETED',grossDurationSeconds:completedSeconds,
+      checkIn:{at:completedStart.toISOString()},checkOut:{at:completedEnd.toISOString()}})
+    expect(incomplete).toMatchObject({reportDate:newerKey,sessionStatus:'INCOMPLETE',grossDurationSeconds:null})
+    expect(incomplete).not.toHaveProperty('checkOut')
+
+    const personalSummary = await request(app.getHttpServer()).get(`${root}/dashboard/summary?${query}&employeeId=${employee1.id}`)
+      .set(employeeHeaders).expect(200)
+    expect(personalSummary.body).toMatchObject({expected:2,checkedIn:2,incomplete:1,checkedOut:1,grossDurationSeconds:completedSeconds})
+    const employerSummary = await request(app.getHttpServer()).get(`${root}/dashboard/summary?${query}&employeeId=${employee1.id}`)
+      .set(ownerHeaders).expect(200)
+    expect(employerSummary.body).toEqual(personalSummary.body)
+    const employerRows = await request(app.getHttpServer()).get(`${root}/attendance?${query}&employeeId=${employee1.id}`)
+      .set(ownerHeaders).expect(200)
+    expect(employerRows.body.map((row:{id:string})=>row.id).sort()).toEqual(personal.body.map((row:{id:string})=>row.id).sort())
+    const trends = await request(app.getHttpServer()).get(`${root}/reports/attendance?${query}&employeeId=${employee1.id}`)
+      .set(ownerHeaders).expect(200)
+    expect(trends.body.reduce((sum:number,row:{grossDurationSeconds:number|null})=>sum+(row.grossDurationSeconds ?? 0),0))
+      .toBe(completedSeconds)
+    const csv = await request(app.getHttpServer()).get(`${root}/reports/export?${query}&employeeId=${employee1.id}`)
+      .set(ownerHeaders).expect(200)
+    expect(csv.text).toContain(olderKey)
+    expect(csv.text).toContain(newerKey)
+    expect(csv.text).toContain(completedStart.toISOString())
+    expect(csv.text).toContain(completedEnd.toISOString())
+    expect(csv.text).toContain(String(completedSeconds))
+    const incompleteCsv = csv.text.split(/\r?\n/).find((line:string)=>line.includes(newerKey))
+    expect(incompleteCsv?.endsWith(',"",""')).toBe(true)
+
+    const secondHistory = await request(app.getHttpServer()).get(`${root}/attendance/me/history?${query}`).set(secondHeaders).expect(200)
+    expect(secondHistory.body).toHaveLength(1)
+    expect(secondHistory.body[0].employeeId).toBe(employee2.id)
+    await request(app.getHttpServer()).get(`/api/v1/organisations/${randomUUID()}/attendance/me/history?${query}`)
+      .set(employeeHeaders).expect(403)
+  } finally { await app.close() }
+},60_000)

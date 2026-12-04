@@ -1,26 +1,36 @@
-import { Equals, IsBoolean, IsEmail, IsIn, IsInt, IsLatitude, IsLongitude, IsNumber, IsOptional, IsString, IsTimeZone, IsUUID, Length, Max, MaxLength, Min, Matches } from 'class-validator'
+import { Equals, IsBoolean, IsEmail, IsIn, IsInt, IsNumber, IsOptional, IsString, IsTimeZone, IsUUID, Length, Max, MaxLength, Min, Matches, ValidateIf } from 'class-validator'
 import { Transform } from 'class-transformer'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { CaptureTimestamp, Coordinates } from '../../common/location'
 
-export class WorkplaceInput {
+const locationSources = ['DEVICE_GEOLOCATION', 'MANUAL_MAP'] as const
+type LocationSource = typeof locationSources[number]
+
+export class WorkplaceInput extends Coordinates {
   @ApiProperty({ minLength: 1, maxLength: 120 })
   @IsString() @Length(1,120) name!: string
   @ApiProperty({ minLength: 1, maxLength: 300 })
   @IsString() @Length(1,300) address!: string
-  @ApiProperty({ minimum: -90, maximum: 90 })
-  @IsNumber() @IsLatitude() latitude!: number
-  @ApiProperty({ minimum: -180, maximum: 180 })
-  @IsNumber() @IsLongitude() longitude!: number
+  @ApiPropertyOptional({ enum: [...locationSources], description: 'Supply to explicitly confirm the location. Required when coordinates, radius or uncertainty limit change.' })
+  @ValidateIf((_, v) => v !== undefined) @IsIn(locationSources) locationSource?: LocationSource
+  @ApiPropertyOptional({ type: 'number', minimum: 0, maximum: 500, nullable: true, description: 'Device only: required horizontal uncertainty in metres, at most the effective maxAccuracyMetres.' })
+  @IsOptional() @IsNumber() @Min(0) @Max(500) locationAccuracyMetres?: number | null
+  @ApiPropertyOptional({ format: 'date-time', description: 'Device only: required capture time, at most 120 seconds old or 30 seconds ahead.' })
+  @ValidateIf((_, v) => v !== undefined) @CaptureTimestamp() locationCapturedAt?: string
   @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 1000, description: 'Radius in metres.' })
-  @IsOptional() @IsInt() @Min(1) @Max(1000) radiusMeters?: number
+  @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(1) @Max(1000) radiusMeters?: number
   @ApiPropertyOptional({ type: 'integer', minimum: 1, maximum: 500, description: 'Maximum accepted GPS accuracy in metres.' })
-  @IsOptional() @IsInt() @Min(1) @Max(500) maxAccuracyMetres?: number
+  @ValidateIf((_, v) => v !== undefined) @IsInt() @Min(1) @Max(500) maxAccuracyMetres?: number
   @ApiPropertyOptional({ enum: [true], description: 'Geofencing must remain enabled.' })
-  @IsOptional() @Equals(true) geofenceEnabled?: boolean
+  @ValidateIf((_, v) => v !== undefined) @Equals(true) geofenceEnabled?: boolean
   @ApiPropertyOptional({ format: 'iana-timezone', example: 'Africa/Blantyre' })
-  @IsOptional() @IsTimeZone() timezone?: string
+  @ValidateIf((_, v) => v !== undefined) @IsTimeZone() timezone?: string
   @ApiPropertyOptional({ enum: ['active','inactive'] })
-  @IsOptional() @IsIn(['active','inactive']) status?: string
+  @ValidateIf((_, v) => v !== undefined) @IsIn(['active','inactive']) status?: string
+}
+export class CreateWorkplaceInput extends WorkplaceInput {
+  @ApiProperty({ required: true, enum: [...locationSources], description: 'Owner confirmation of the selected workplace coordinates and boundary.' })
+  declare locationSource: LocationSource
 }
 export class EmployeeInput {
   @ApiProperty({ minLength: 2, maxLength: 120 })

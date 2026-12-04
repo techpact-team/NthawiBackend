@@ -6,7 +6,7 @@ import { RateLimit } from '../auth/rate-limit'
 import { Employees } from './employees.service'
 import { Invitations } from './invitations.service'
 import { Workplaces } from './workplaces.service'
-import { AcceptInvite, EmployeeInput, InviteToken, StatusInput, WorkplaceInput } from './workforce.dto'
+import { AcceptInvite, CreateWorkplaceInput, EmployeeInput, InviteToken, StatusInput, WorkplaceInput } from './workforce.dto'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiCredentialKindPath, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { ActivationLinkResponse, EmployeeResponse, InvitationPreviewResponse, WorkplaceResponse } from '../../common/api-contract.dto'
@@ -25,7 +25,7 @@ class WorkplaceController {
     return w
   }
   @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create a workplace (owner only).' }) @ApiContractResponse(201, WorkplaceResponse, 'Created workplace; owner response includes newly issued QR token and PIN.')
-  create(@Actor() a:Identity,@Param('org') org:string,@Body() input:WorkplaceInput) {
+  create(@Actor() a:Identity,@Param('org') org:string,@Body() input:CreateWorkplaceInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.sites.save(tx,c,input))
   }
   @Put(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Replace workplace settings (owner only).' }) @ApiContractResponse(200, WorkplaceResponse, 'Updated workplace.')

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
-import { createApp } from '../src/http'
+import { SwaggerModule } from '@nestjs/swagger'
+import { apiSpec, createApp } from '../src/http'
 import type { operations } from '../src/generated/api-types'
 
 type Operation = {
@@ -49,20 +49,17 @@ describe('generated OpenAPI contract completeness', () => {
     process.env.DATABASE_URL ||= 'postgresql://nthawi_app:contract-test@127.0.0.1:55432/nthawi_contract_test'
     process.env.NODE_ENV = 'test'
     app = await createApp()
-    const config = new DocumentBuilder().setTitle('Nthawi API').setVersion('1')
-      .setDescription('Nthawi API v1. Protected operations use the HTTP-only ws_session cookie and are scoped to the caller’s active organisation membership. Platform administration requires a session created with a valid single-use TOTP code. Every write request must include X-Nthawi-Request: 1 (the legacy X-WorkSure-Request: 1 is also accepted); writes are additionally checked against APP_ORIGIN.')
-      .addCookieAuth('ws_session', { type: 'apiKey', in: 'cookie', name: 'ws_session', description: 'Opaque HTTP-only session cookie; set by POST /api/v1/auth/login.' }, 'ws_session')
-      .build()
-    runtime = SwaggerModule.createDocument(app, config)
+    runtime = SwaggerModule.createDocument(app, apiSpec())
     saved = JSON.parse(readFileSync(resolve(__dirname, '../docs/openapi.v1.json'), 'utf8'))
   })
 
   afterAll(async () => { await app?.close() })
 
-  it('keeps all 68 operations in sync with Nest route metadata', () => {
+  it('keeps all 79 operations in sync with Nest route metadata', () => {
     const actual = operations(runtime).map(item => item.key)
     const checkedIn = operations(saved).map(item => item.key)
-    expect(actual).toHaveLength(68)
+    expect(actual).toHaveLength(79)
+    expect(saved).toEqual(JSON.parse(JSON.stringify(runtime)))
     expect(checkedIn).toEqual(actual)
   })
 
@@ -101,10 +98,15 @@ describe('generated OpenAPI contract completeness', () => {
         logoKey: { type: 'string' }, onboardingCompletedAt: { type: 'string', format: 'date-time' },
       },
       AuditLogResponse: { actorUserId: { type: 'string', format: 'uuid' } },
+      WorkplaceResponse: {
+        locationSource: { type: 'string' }, locationAccuracyMetres: { type: 'number' },
+        locationCapturedAt: { type: 'string', format: 'date-time' }, locationConfirmedAt: { type: 'string', format: 'date-time' },
+        locationConfirmedBy: { type: 'string', format: 'uuid' },
+      },
       PlanResponse: { maxEmployees: { type: 'integer' }, monthlyPrice: { type: 'number' } },
       EmployeeResponse: {
         membershipId: { type: 'string', format: 'uuid' }, phone: { type: 'string' },
-        employmentEndDate: { type: 'string', format: 'date-time' }, workplaceId: { type: 'string', format: 'uuid' },
+        employmentEndDate: { type: 'string', format: 'date' }, workplaceId: { type: 'string', format: 'uuid' },
         scheduleId: { type: 'string', format: 'uuid' },
       },
       AttendanceRecordResponse: { sessionStatus: { type: 'string' }, grossDurationSeconds: { type: 'integer' } },
@@ -150,10 +152,11 @@ describe('generated OpenAPI contract completeness', () => {
       const properties = model.properties ?? {}
       for (const [fieldName, field] of Object.entries(properties)) {
         if (field.nullable && field.type === 'object') {
-          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|AttendanceContextResponse\.(workplace|schedule))$/)
+          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|AttendanceContextResponse\.(workplace|schedule|openSession))$/)
         }
         if (field.nullable) {
-          const optionalNullable = name === 'EmployeeInput' || name === 'CorrectionHistoryItemResponse' && fieldName === 'note'
+          const optionalNullable = name === 'EmployeeInput' || name === 'CorrectionHistoryItemResponse' && fieldName === 'note' ||
+            ['CreateWorkplaceInput','WorkplaceInput'].includes(name) && fieldName === 'locationAccuracyMetres'
           expect(model.required?.includes(fieldName)).toBe(!optionalNullable)
         }
       }
@@ -164,7 +167,7 @@ describe('generated OpenAPI contract completeness', () => {
       WorkplaceResponse: { createdAt: 'date-time', updatedAt: 'date-time' },
       CredentialsResponse: { updatedAt: 'date-time' },
       EmployeeResponse: {
-        employmentStartDate: 'date-time', employmentEndDate: 'date-time', createdAt: 'date-time', updatedAt: 'date-time',
+        employmentStartDate: 'date', employmentEndDate: 'date', createdAt: 'date-time', updatedAt: 'date-time',
       },
       ScheduleResponse: { createdAt: 'date-time' },
       AttendanceEventResponse: { at: 'date-time' },
@@ -225,6 +228,9 @@ describe('generated OpenAPI contract completeness', () => {
     expect(attendance.required).not.toContain('checkIn')
     expect(attendance.required).not.toContain('checkOut')
     expect(componentSchema(saved, 'WorkplaceResponse').required).toContain('credentials')
+    expect(componentSchema(saved, 'WorkplaceResponse').properties?.locationSource?.enum).toContain(null)
+    expect(componentSchema(saved, 'CreateWorkplaceInput').required).toContain('locationSource')
+    expect(componentSchema(saved, 'WorkplaceInput').required).not.toContain('locationSource')
     expect(componentSchema(saved, 'AttendanceContextResponse').required).toEqual(expect.arrayContaining(['workplace', 'schedule']))
     expect(componentSchema(saved, 'CorrectionHistoryItemResponse').required).not.toContain('note')
     expect(componentSchema(saved, 'CorrectionResponse').required).not.toContain('proposedCheckIn')
@@ -256,6 +262,7 @@ describe('generated OpenAPI contract completeness', () => {
       'POST /api/v1/auth/register', 'POST /api/v1/auth/login', 'POST /api/v1/auth/forgot-password',
       'POST /api/v1/auth/reset-password', 'POST /api/v1/auth/verify-email', 'GET /api/v1/plans',
       'POST /api/v1/auth/invitation', 'POST /api/v1/auth/accept-invitation',
+      'POST /api/v1/platform/auth/login',
     ])
     const emptySuccesses = new Set(['AuthController_register', 'AuthController_recover', 'SchedulesController_archive'])
     for (const { key, operation } of operations(saved)) {
@@ -270,7 +277,7 @@ describe('generated OpenAPI contract completeness', () => {
         if (!status.startsWith('2')) expect(response.content).toHaveProperty('application/json')
       }
       if (publicOperations.has(key)) expect(operation.security ?? []).toHaveLength(0)
-      else expect(operation.security?.some(security => Object.hasOwn(security, 'ws_session'))).toBe(true)
+      else expect(operation.security?.some(security => Object.hasOwn(security,key.includes('/v1/platform/')?'ws_admin_session':'ws_session'))).toBe(true)
       if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(key.split(' ')[0])) {
         expect(operation.parameters?.some(parameter => parameter.in === 'header' && parameter.name === 'X-Nthawi-Request' && parameter.required)).toBe(true)
       }

@@ -1,12 +1,12 @@
-import { Body, CanActivate, ConflictException, Controller, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
+import { Body, ConflictException, Controller, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
 import { IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
 import { Database } from '../../database/database.module'
 import { audit, requireRole, Tenants, Tx } from '../../database/tenant'
 import type { Identity } from '../auth/auth.service'
-import { Actor, SessionGuard } from '../auth/session.guard'
+import { Actor, AdminOriginGuard, AdminSessionGuard, SessionGuard } from '../auth/session.guard'
 import { PaymentInput, payments, plan, requestPayment } from './billing'
 import { Notifications } from './notifications'
-import { ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { NotificationResponse, PaymentResponse, PlatformHealthResponse, PlatformOrganisationResponse, SubscriptionResponse } from '../../common/api-contract.dto'
 
@@ -51,10 +51,6 @@ class WorkspaceOperations {
     return this.tenants.run(a.userId,org,async(tx,c)=>{await tx.notification.updateMany({where:{organisationId:c.organisationId,
       membershipId:c.membershipId,readAt:null,id:body.ids==='all'?undefined:{in:body.ids}},data:{readAt:new Date()}})})
   }
-}
-@Injectable()
-class AdminGuard implements CanActivate {
-  canActivate(ctx:ExecutionContext) {return ctx.switchToHttp().getRequest().user?.platformAdmin===true}
 }
 @Injectable()
 export class PlatformService {
@@ -117,8 +113,8 @@ export class PlatformService {
   }
 }
 @Controller('platform')
-@UseGuards(SessionGuard,AdminGuard)
-@ApiCookieSession('Requires an active platform administrator session established with a valid, single-use TOTP code during login.')
+@UseGuards(AdminOriginGuard,AdminSessionGuard)
+@ApiCookieAuth('ws_admin_session')
 class PlatformController {
   constructor(private service:PlatformService,private db:Database) {}
   @Get('organisations') @ApiOperation({ summary: 'List organisations in the platform administrator’s live access directory.' }) @ApiContractResponse(200, [PlatformOrganisationResponse], 'Organisation metadata limited by the database administrator directory.')
@@ -147,5 +143,5 @@ class PlatformController {
     return {checkedAt:new Date(),services:[{id:'api',name:'Application API',state:'operational'},{id:'db',name:'Attendance database',state:'operational'}]}
   }
 }
-@Module({controllers:[WorkspaceOperations,PlatformController],providers:[AdminGuard,PlatformService,Notifications]})
+@Module({controllers:[WorkspaceOperations,PlatformController],providers:[PlatformService,Notifications]})
 export class OperationsModule {}

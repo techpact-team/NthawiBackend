@@ -11,6 +11,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { ScheduleResponse } from '../../common/api-contract.dto'
+import { runExclusiveJob, runTenantJobs } from '../../common/diagnostics'
 
 class ScheduleInput {
   @ApiProperty({ minLength: 1, maxLength: 120 })
@@ -31,9 +32,10 @@ class ScheduleInput {
 @Injectable()
 export class Schedules {
   constructor(private db:Database) {}
-  async list(tx:Tx,c:Workspace,id?:string) {
-    const assignment = c.role==='OWNER' ? {} : {assignments:{some:{...effective(await localDate(tx,c)),
-      employee:c.role==='EMPLOYEE'?{membershipId:c.membershipId}:{assignments:{some:{...effective(await localDate(tx,c)),workplace:{supervisors:{some:{membershipId:c.membershipId}}}}}}}}}
+  async list(tx:Tx,c:Workspace,id?:string,day?:Date) {
+    const localDay = c.role==='OWNER' ? day : day ?? await localDate(tx,c)
+    const assignment = c.role==='OWNER' ? {} : {assignments:{some:{...effective(localDay!),
+      employee:c.role==='EMPLOYEE'?{membershipId:c.membershipId}:{assignments:{some:{...effective(localDay!),workplace:{supervisors:{some:{membershipId:c.membershipId}}}}}}}}}
     const rows=await tx.workSchedule.findMany({where:{organisationId:c.organisationId,id,status:'ACTIVE',...assignment},include:{days:{orderBy:{dayOfWeek:'asc'}}}})
     return rows.map(({days,...s})=>({...s,days:days.map(d=>d.dayOfWeek),flexible:false,startTime:days[0].startTime.toISOString().slice(11,16),
       endTime:days[0].endTime.toISOString().slice(11,16),breakMinutes:days[0].breakMinutes}))
@@ -60,10 +62,12 @@ export class Schedules {
   }
   @Interval(300_000)
   async generate() {
-    const orgs=await this.db.$queryRaw<{id:string}[]>`SELECT ws_job_directory() AS id`
-    for (const {id} of orgs) await this.db.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
-      await generateShifts(tx,id)
+    await runExclusiveJob('shift-generation', async () => {
+      const orgs=await this.db.$queryRaw<{id:string}[]>`SELECT ws_job_directory() AS id`
+      await runTenantJobs('shift-generation', orgs.map(({id})=>id), id => this.db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
+        await generateShifts(tx,id)
+      }))
     })
   }
 }

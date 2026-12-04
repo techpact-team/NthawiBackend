@@ -21,6 +21,8 @@
     "test:integration": "jest --runInBand --testRegex=integration.spec.ts$"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "3.1178.0",
+    "@aws-sdk/s3-request-presigner": "3.1178.0",
     "@nestjs/common": "11.1.29",
     "@nestjs/core": "11.1.29",
     "@nestjs/passport": "11.0.5",
@@ -30,8 +32,7 @@
     "@nestjs/terminus": "11.0.0",
     "@prisma/client": "6.19.3",
     "@sentry/node": "10.78.0",
-    "@aws-sdk/client-s3": "3.1178.0",
-    "@aws-sdk/s3-request-presigner": "3.1178.0",
+    "@simplewebauthn/server": "^13.3.3",
     "argon2": "0.44.0",
     "class-transformer": "0.5.1",
     "class-validator": "0.14.3",

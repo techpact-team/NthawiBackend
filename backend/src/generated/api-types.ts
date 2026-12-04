@@ -5,10 +5,11 @@ export interface components {
     "status": "ok";
   };
     "ApiErrorDetailResponse": {
-    "code": "INVALID_INPUT" | "UNAUTHENTICATED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "TOO_LARGE" | "RATE_LIMITED" | "UNAVAILABLE" | "SERVER_ERROR";
+    "code": "INVALID_INPUT" | "UNAUTHENTICATED" | "SESSION_EXPIRED" | "FORBIDDEN" | "NOT_FOUND" | "CONFLICT" | "TOO_LARGE" | "RATE_LIMITED" | "UNAVAILABLE" | "REQUEST_TIMEOUT" | "SERVER_ERROR" | "RECENT_LOGIN_REQUIRED" | "ATTENDANCE_VERIFICATION_FAILED" | "CREDENTIAL_PENDING" | "CREDENTIAL_REVOKED";
     "message": string;
   };
     "ApiErrorResponse": {
+    "requestId": string;
     "success": false;
     "error": components['schemas']["ApiErrorDetailResponse"];
     "message": string;
@@ -57,10 +58,16 @@ export interface components {
     "token": string;
     "password": string;
   };
+    "AdminLoginInput": {
+    "email": string;
+    "password": string;
+    "otp": string;
+  };
     "CreateOrg": {
     "name": string;
   };
     "OrganisationResponse": {
+    "attendanceSecurity": "optional" | "required" | "required_non_backup";
     "id": string;
     "name": string;
     "slug": string;
@@ -78,13 +85,14 @@ export interface components {
     "WorkspaceSettingsResponse": {
     "pinLength": 5;
     "allowPinEntry": boolean;
-    "minGpsAccuracyMeters": number;
-    "notifyLateArrivals": boolean;
-    "notifyMissedCheckouts": boolean;
-    "notifyCorrectionRequests": boolean;
-    "dailySummaryEmail": boolean;
+    "minGpsAccuracyMeters": number | null;
+    "notifyLateArrivals": boolean | null;
+    "notifyMissedCheckouts": boolean | null;
+    "notifyCorrectionRequests": boolean | null;
+    "dailySummaryEmail": boolean | null;
   };
     "WorkspaceDetailResponse": {
+    "attendanceSecurity": "optional" | "required" | "required_non_backup";
     "id": string;
     "name": string;
     "slug": string;
@@ -98,7 +106,7 @@ export interface components {
     "onboardingCompletedAt": string | null;
     "createdAt": string;
     "updatedAt": string;
-    "country": "Malawi";
+    "country": string | null;
     "onboardingStep": "organisation" | "workplace" | "hours" | "employees" | "qr" | "done";
     "settings": components['schemas']["WorkspaceSettingsResponse"];
     "industry": string | null;
@@ -142,6 +150,11 @@ export interface components {
     "longitude": number;
     "radiusMeters": number;
     "maxAccuracyMetres": number;
+    "locationSource": "DEVICE_GEOLOCATION" | "MANUAL_MAP" | null;
+    "locationAccuracyMetres": number | null;
+    "locationCapturedAt": string | null;
+    "locationConfirmedAt": string | null;
+    "locationConfirmedBy": string | null;
     "timezone": string;
     "policyVersion": number;
     "status": "active" | "inactive";
@@ -150,11 +163,28 @@ export interface components {
     "geofenceEnabled": true;
     "credentials": components['schemas']["CredentialsResponse"] | null;
   };
-    "WorkplaceInput": {
-    "name": string;
-    "address": string;
+    "CreateWorkplaceInput": {
     "latitude": number;
     "longitude": number;
+    "name": string;
+    "address": string;
+    "locationSource": "DEVICE_GEOLOCATION" | "MANUAL_MAP";
+    "locationAccuracyMetres"?: number | null;
+    "locationCapturedAt"?: string;
+    "radiusMeters"?: number;
+    "maxAccuracyMetres"?: number;
+    "geofenceEnabled"?: true;
+    "timezone"?: string;
+    "status"?: "active" | "inactive";
+  };
+    "WorkplaceInput": {
+    "latitude": number;
+    "longitude": number;
+    "name": string;
+    "address": string;
+    "locationSource"?: "DEVICE_GEOLOCATION" | "MANUAL_MAP";
+    "locationAccuracyMetres"?: number | null;
+    "locationCapturedAt"?: string;
     "radiusMeters"?: number;
     "maxAccuracyMetres"?: number;
     "geofenceEnabled"?: true;
@@ -241,6 +271,7 @@ export interface components {
     "verification": "verified" | "corrected";
   };
     "AttendanceRecordResponse": {
+    "reportDate"?: string;
     "id": string;
     "plannedShiftId": string;
     "organisationId": string;
@@ -278,15 +309,25 @@ export interface components {
     "data": components['schemas']["AcceptedAttendanceReceiptDataResponse"];
   };
     "AttendanceRejectionErrorResponse": {
-    "code": "invalid_qr" | "workplace_not_assigned" | "employment_inactive" | "rate_limited" | "invalid_pin" | "no_open_check_in" | "no_eligible_shift" | "stale_location" | "outside_boundary" | "low_accuracy" | "duplicate_check_in";
+    "code": "attendance_verification_failed" | "credential_pending" | "credential_revoked" | "invalid_qr" | "workplace_not_assigned" | "employment_inactive" | "rate_limited" | "invalid_pin" | "no_open_check_in" | "no_eligible_shift" | "stale_location" | "outside_boundary" | "low_accuracy" | "invalid_workplace_configuration" | "duplicate_check_in";
+    "message"?: string;
+    "detail"?: "uncertainty_over_limit" | "boundary_overlap" | "assertion_required" | "session_missing" | "challenge_missing_or_expired" | "credential_not_found" | "credential_policy_mismatch" | "user_handle_mismatch" | "invalid_assertion";
     "canRetry": boolean;
     "canRequestCorrection": boolean;
   };
     "RejectedAttendanceReceiptResponse": {
+    "clientRequestId"?: string;
     "success": false;
     "attemptId": string;
     "verificationStatus": "REJECTED" | "REVIEW_REQUIRED";
     "error": components['schemas']["AttendanceRejectionErrorResponse"];
+  };
+    "AssertionInput": {
+    "id": string;
+    "clientDataJSON": string;
+    "authenticatorData": string;
+    "signature": string;
+    "userHandle"?: string;
   };
     "Credential": {
     "method": "QR" | "PIN";
@@ -301,6 +342,7 @@ export interface components {
     "capturedAt": string;
   };
     "AttemptInput": {
+    "assertion"?: components['schemas']["AssertionInput"];
     "clientRequestId": string;
     "action": "CHECK_IN" | "CHECK_OUT";
     "credential": {
@@ -314,6 +356,7 @@ export interface components {
     "location": components['schemas']["Location"];
   };
     "AttendanceOrganisationContextResponse": {
+    "attendanceSecurity": "optional" | "required" | "required_non_backup";
     "id": string;
     "name": string;
     "slug": string;
@@ -322,6 +365,9 @@ export interface components {
     "allowPinEntry": boolean;
   };
     "AttendanceContextResponse": {
+    "date": string;
+    "records": Array<components['schemas']["AttendanceRecordResponse"]>;
+    "openSession": components['schemas']["AttendanceRecordResponse"] | null;
     "employee": components['schemas']["EmployeeResponse"];
     "workplace": components['schemas']["WorkplaceResponse"] | null;
     "schedule": components['schemas']["ScheduleResponse"] | null;
@@ -338,6 +384,67 @@ export interface components {
     "rejectionReason": string | null;
     "reason": string | null;
     "distanceMeters": number | null;
+  };
+    "SecurityPolicy": {
+    "attendanceSecurity": "optional" | "required" | "required_non_backup";
+  };
+    "PersonalCredentialStatus": {
+    "id": string;
+    "employeeId": string;
+    "status": "pending" | "approved" | "rejected" | "revoked";
+    "backupEligible": boolean;
+    "backedUp": boolean;
+    "createdAt": string;
+  };
+    "CredentialDescriptor": {
+    "type": "public-key";
+    "id": string;
+  };
+    "RegistrationOptions": {
+    "challenge": string;
+    "timeout": number;
+    "rp"?: {
+    "name": string;
+    "id": string;
+  };
+    "user"?: {
+    "name": string;
+    "id": string;
+    "displayName": string;
+  };
+    "pubKeyCredParams": Array<{
+    "type": string;
+    "alg": number;
+  }>;
+    "attestation": "none";
+    "authenticatorSelection"?: {
+    "userVerification": "required";
+  };
+    "excludeCredentials": Array<components['schemas']["CredentialDescriptor"]>;
+  };
+    "RegistrationInput": {
+    "id": string;
+    "clientDataJSON": string;
+    "attestationObject": string;
+  };
+    "CredentialDecision": {
+    "decision": "approve" | "reject" | "revoke";
+  };
+    "AssertionRequest": {
+    "action": "CHECK_IN" | "CHECK_OUT";
+    "clientRequestId": string;
+  };
+    "AssertionOptions": {
+    "challenge": string;
+    "rpId": string;
+    "timeout": number;
+    "userVerification": "required";
+    "allowCredentials": Array<components['schemas']["CredentialDescriptor"]>;
+  };
+    "ReviewIndicator": {
+    "employeeId": string;
+    "indicator": "replacements" | "verification_failures" | "revoked_key_presented" | "workplace_denials" | "rapid_transition";
+    "count": number;
   };
     "CorrectionHistoryItemResponse": {
     "action": string;
@@ -373,7 +480,7 @@ export interface components {
   };
     "Submit": {
     "date": string;
-    "type": "missed_check_in" | "missed_check_out" | "connection_failed" | "location_unverified" | "incorrect_record";
+    "type": "missed_check_in" | "missed_check_out" | "connection_failed" | "location_unverified" | "incorrect_record" | "credential_exception";
     "reason": string;
     "supportingInfo"?: string;
     "proposedCheckIn"?: string;
@@ -394,7 +501,7 @@ export interface components {
     "working": number;
     "incomplete": number;
     "checkedOut": number;
-    "grossDurationSeconds": number;
+    "grossDurationSeconds": number | null;
     "attendancePercent": number | null;
     "punctualityPercent": number | null;
   };
@@ -409,7 +516,7 @@ export interface components {
     "working": number;
     "incomplete": number;
     "checkedOut": number;
-    "grossDurationSeconds": number;
+    "grossDurationSeconds": number | null;
     "attendancePercent": number | null;
     "punctualityPercent": number | null;
     "date": string;
@@ -520,6 +627,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -531,6 +643,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -564,6 +686,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -580,6 +707,11 @@ export interface operations {
         };
       };
       "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -619,6 +751,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -635,6 +772,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -678,6 +825,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -694,6 +846,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -727,6 +889,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -738,6 +905,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -781,6 +958,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -792,6 +974,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -826,6 +1018,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -837,6 +1034,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -876,6 +1083,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -887,6 +1099,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -926,6 +1148,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -942,6 +1169,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -981,6 +1218,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -997,6 +1239,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1036,6 +1288,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1052,6 +1309,209 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "PlatformAuthController_login": {
+    parameters?: {
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components['schemas']["AdminLoginInput"];
+      };
+    };
+    responses: {
+      "200": {
+        content: {
+          "application/json": components['schemas']["SafeUserResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "429": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "PlatformAuthController_me": {
+    responses: {
+      "200": {
+        content: {
+          "application/json": components['schemas']["SafeUserResponse"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "PlatformAuthController_logout": {
+    parameters?: {
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    responses: {
+      "204": { content?: never; };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1085,6 +1545,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1096,6 +1561,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1139,6 +1614,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1150,6 +1630,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1188,6 +1678,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1199,6 +1694,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1245,6 +1750,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1256,6 +1766,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1294,6 +1814,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1305,6 +1830,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1351,6 +1886,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1362,6 +1902,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1400,6 +1950,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1411,6 +1966,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1444,6 +2009,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1455,6 +2025,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1493,6 +2073,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1504,6 +2089,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1521,7 +2116,7 @@ export interface operations {
     };
     requestBody: {
       content: {
-        "application/json": components['schemas']["WorkplaceInput"];
+        "application/json": components['schemas']["CreateWorkplaceInput"];
       };
     };
     responses: {
@@ -1550,6 +2145,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1561,6 +2161,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1600,6 +2210,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1611,6 +2226,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1658,6 +2283,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1669,6 +2299,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1712,6 +2352,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1723,6 +2368,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1761,6 +2416,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1772,6 +2432,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1818,6 +2488,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1829,6 +2504,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1868,6 +2553,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1879,6 +2569,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1926,6 +2626,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1937,6 +2642,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -1984,6 +2699,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -1995,6 +2715,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2033,6 +2763,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2044,6 +2779,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2086,6 +2831,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2097,6 +2847,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2140,6 +2900,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2156,6 +2921,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2195,6 +2970,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2211,6 +2991,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2249,6 +3039,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2260,6 +3055,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2306,6 +3111,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2317,6 +3127,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2364,6 +3184,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2375,6 +3200,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2413,6 +3248,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2424,6 +3264,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2470,6 +3320,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2481,6 +3336,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2520,6 +3385,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2531,6 +3401,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2570,6 +3450,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2581,6 +3466,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2619,6 +3514,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2630,6 +3530,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2674,6 +3584,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2685,6 +3600,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2729,6 +3654,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2740,6 +3670,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2784,6 +3724,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2795,6 +3740,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2839,6 +3794,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2850,6 +3810,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2894,6 +3864,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2905,6 +3880,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2949,6 +3934,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -2960,6 +3950,574 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_policy": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components['schemas']["SecurityPolicy"];
+      };
+    };
+    responses: {
+      "200": {
+        content: {
+          "application/json": components['schemas']["SecurityPolicy"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_mine": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+    };
+    responses: {
+      "200": {
+        content: {
+          "application/json": Array<components['schemas']["PersonalCredentialStatus"]>;
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_directory": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+    };
+    responses: {
+      "200": {
+        content: {
+          "application/json": Array<components['schemas']["PersonalCredentialStatus"]>;
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_start": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    responses: {
+      "201": {
+        content: {
+          "application/json": components['schemas']["RegistrationOptions"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "429": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_finish": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components['schemas']["RegistrationInput"];
+      };
+    };
+    responses: {
+      "201": {
+        content: {
+          "application/json": components['schemas']["PersonalCredentialStatus"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_review": {
+    parameters?: {
+      path: {
+        "org": string;
+        "id": string;
+      };
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components['schemas']["CredentialDecision"];
+      };
+    };
+    responses: {
+      "201": {
+        content: {
+          "application/json": components['schemas']["PersonalCredentialStatus"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_assertion": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+      header: {
+        "X-Nthawi-Request": "1";
+      };
+    };
+    requestBody: {
+      content: {
+        "application/json": components['schemas']["AssertionRequest"];
+      };
+    };
+    responses: {
+      "201": {
+        content: {
+          "application/json": components['schemas']["AssertionOptions"];
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "429": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+    };
+  };
+  "AttendanceSecurityController_indicators": {
+    parameters?: {
+      path: {
+        "org": string;
+      };
+    };
+    responses: {
+      "200": {
+        content: {
+          "application/json": Array<components['schemas']["ReviewIndicator"]>;
+        };
+      };
+      "400": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "401": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "403": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "404": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "409": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "413": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -2998,6 +4556,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3009,6 +4572,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3055,6 +4628,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3066,6 +4644,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3104,6 +4692,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3115,6 +4708,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3162,6 +4765,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3173,6 +4781,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3217,6 +4835,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3228,6 +4851,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3272,6 +4905,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3283,6 +4921,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3327,6 +4975,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3338,6 +4991,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3382,6 +5045,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3393,6 +5061,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3437,6 +5115,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3448,6 +5131,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3486,6 +5179,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3497,6 +5195,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3535,6 +5243,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3546,6 +5259,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3592,6 +5315,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3603,6 +5331,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3641,6 +5379,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3652,6 +5395,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3694,6 +5447,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3705,6 +5463,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3738,6 +5506,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3749,6 +5522,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3795,6 +5578,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3806,6 +5594,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3839,6 +5637,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3850,6 +5653,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3896,6 +5709,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3907,6 +5725,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3940,6 +5768,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -3951,6 +5784,16 @@ export interface operations {
         };
       };
       "500": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -3998,6 +5841,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -4014,6 +5862,11 @@ export interface operations {
         };
       };
       "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -4053,6 +5906,11 @@ export interface operations {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
       };
+      "408": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
       "409": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
@@ -4069,6 +5927,11 @@ export interface operations {
         };
       };
       "503": {
+        content: {
+          "application/json": components['schemas']["ApiErrorResponse"];
+        };
+      };
+      "504": {
         content: {
           "application/json": components['schemas']["ApiErrorResponse"];
         };
@@ -4108,6 +5971,15 @@ export interface paths {
   };
   "/api/v1/auth/verify-email": {
     post: operations["AuthController_activate"];
+  };
+  "/api/v1/platform/auth/login": {
+    post: operations["PlatformAuthController_login"];
+  };
+  "/api/v1/platform/auth/me": {
+    get: operations["PlatformAuthController_me"];
+  };
+  "/api/v1/platform/auth/logout": {
+    post: operations["PlatformAuthController_logout"];
   };
   "/api/v1/organisations": {
     get: operations["OrganisationsController_list"];
@@ -4198,6 +6070,30 @@ export interface paths {
   };
   "/api/v1/organisations/{org}/attendance-attempts": {
     get: operations["AttendanceController_attempts"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/policy": {
+    put: operations["AttendanceSecurityController_policy"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/me": {
+    get: operations["AttendanceSecurityController_mine"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/credentials": {
+    get: operations["AttendanceSecurityController_directory"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/registration/options": {
+    post: operations["AttendanceSecurityController_start"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/registration": {
+    post: operations["AttendanceSecurityController_finish"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/credentials/{id}/review": {
+    post: operations["AttendanceSecurityController_review"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/assertion/options": {
+    post: operations["AttendanceSecurityController_assertion"];
+  };
+  "/api/v1/organisations/{org}/attendance/security/indicators": {
+    get: operations["AttendanceSecurityController_indicators"];
   };
   "/api/v1/organisations/{org}/corrections": {
     get: operations["CorrectionsController_list"];

@@ -108,7 +108,7 @@ it('exports scoped attendance, saves metadata, signs a download and fails safely
     const run = <T>(work: (tx: Tx, c: Workspace) => Promise<T>) => tenants.run(owner.id, org.id, work)
 
     const workplace = await run((tx, c) => sites.save(tx, c, {
-      name: 'Export office', address: 'Test', latitude: -13.95, longitude: 33.78
+      name: 'Export office', address: 'Test', latitude: -13.95, longitude: 33.78, locationSource: 'MANUAL_MAP'
     }))
     const schedule = await run((tx, c) => schedules.save(tx, c, {
       name: 'Export schedule', days: [0, 1, 2, 3, 4, 5, 6],
@@ -158,7 +158,7 @@ it('exports scoped attendance, saves metadata, signs a download and fails safely
     expect(object).toBeDefined()
     expect(object!.contentType).toBe('text/csv')
     expect(object!.cacheControl).toBe('no-store')
-    expect(object!.body.toString('utf8')).toContain('"Work date","Employee ID","Site ID"')
+    expect(object!.body.toString('utf8')).toContain('"Work date","Employee ID","Workplace ID"')
     expect(object!.body.toString('utf8')).toContain(member.id)
     expect(object!.body.toString('utf8')).toContain(workplace.id)
 

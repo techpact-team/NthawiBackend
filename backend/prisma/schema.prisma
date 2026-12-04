@@ -41,6 +41,7 @@ model Session {
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)
   tokenHash String @unique @map("token_hash")
   mfaVerified Boolean @default(false) @map("mfa_verified")
+  audience String @default("ordinary")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
   lastActivityAt DateTime @default(now()) @map("last_activity_at") @db.Timestamptz(3)
@@ -60,6 +61,14 @@ model AuthToken {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@index([userId, purpose])
   @@map("auth_tokens")
+}
+
+model PlatformAuthAudit {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId String? @map("user_id") @db.Uuid
+  action String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@map("platform_auth_audit")
 }
 
 model PlatformAdmin {
@@ -90,6 +99,7 @@ model Organisation {
   contactEmail String @map("contact_email")
   contactPhone String? @map("contact_phone")
   timezone String @default("Africa/Blantyre")
+  attendanceSecurity String @default("optional") @map("attendance_security")
   currency String @default("MWK")
   logoKey String? @map("logo_key")
   status String @default("ACTIVE")
@@ -119,6 +129,7 @@ model Membership {
   @@unique([organisationId, userId])
   employee Employee?
   supervised SupervisorWorkplace[]
+  confirmedWorkplaces Workplace[] @relation("LocationConfirmer")
   @@unique([organisationId, id])
   @@index([userId])
   @@map("memberships")
@@ -204,6 +215,12 @@ model Workplace {
   address String
   latitude Float
   longitude Float
+  locationSource String? @map("location_source")
+  locationAccuracyMetres Float? @map("location_accuracy_metres")
+  locationCapturedAt DateTime? @map("location_captured_at") @db.Timestamptz(3)
+  locationConfirmedAt DateTime? @map("location_confirmed_at") @db.Timestamptz(3)
+  locationConfirmedBy String? @map("location_confirmed_by") @db.Uuid
+  locationConfirmer Membership? @relation("LocationConfirmer",fields:[organisationId,locationConfirmedBy],references:[organisationId,userId],onDelete:Restrict)
   radiusMeters Int @default(50) @map("radius_metres")
   maxAccuracyMetres Int @default(50) @map("max_accuracy_metres")
   timezone String @default("Africa/Blantyre")
@@ -358,6 +375,7 @@ model AttendanceAttempt {
   maxAccuracyMetres Int? @map("max_accuracy_metres")
   credentialVersion Int? @map("credential_version")
   policyVersion Int? @map("policy_version")
+  personalCredentialId String? @map("personal_credential_id") @db.Uuid
   verificationResult String @map("verification_result")
   rejectionReason String? @map("rejection_reason")
   receipt Json
@@ -366,6 +384,33 @@ model AttendanceAttempt {
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
   @@index([organisationId,serverReceivedAt])
   @@map("attendance_attempts")
+}
+
+model PersonalCredential {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  credentialId String @unique @map("credential_id")
+  publicKey Bytes @map("public_key")
+  counter BigInt
+  backupEligible Boolean @map("backup_eligible")
+  backedUp Boolean @map("backed_up")
+  status String @default("pending")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@unique([organisationId,employeeId,id])
+  @@map("personal_credentials")
+}
+
+model AttendanceChallenge {
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  action String
+  sessionId String @map("session_id") @db.Uuid
+  clientRequestId String? @map("client_request_id") @db.Uuid
+  challenge String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  @@id([organisationId,employeeId,action])
+  @@map("attendance_challenges")
 }
 model AttendanceSession {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

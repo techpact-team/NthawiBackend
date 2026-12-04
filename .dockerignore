@@ -3,6 +3,9 @@
 **/coverage
 **/.git
 **/.env*
+**/*.env
+**/restic-password*
+**/restic-repo
 **/*.tsbuildinfo
 **/*.log
 **/*.dump

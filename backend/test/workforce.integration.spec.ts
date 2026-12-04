@@ -23,6 +23,37 @@ describe('workforce', () => {
     await app.init()
   })
   afterAll(async()=>{await app?.close()})
+  it('requires an eligible employee, assignment, credential and shift even at the workplace centre', async () => {
+    const tenants=app.get(Tenants), sites=app.get(Workplaces), attendance=app.get(Attendance)
+    const user=await app.get(Database).user.create({data:{fullName:'Clock fixture',email:`${randomUUID()}@test.invalid`,
+      status:'ACTIVE',passwordHash:'disabled-test-login'}})
+    const org=await tenants.create(user.id,'Guard checks')
+    const run=<T>(work:(tx:Tx,c:Workspace)=>Promise<T>)=>tenants.run(user.id,org.id,work)
+    const site=await run((tx,c)=>sites.save(tx,c,{name:'Depot',address:'Test',latitude:2,longitude:3,locationSource:'MANUAL_MAP'}))
+    const qr={method:'QR' as const,token:site.credentials!.qrToken}
+    const submit=(credential:AttemptInput['credential'])=>run((tx,c)=>attendance.submit(tx,c,{
+      clientRequestId:randomUUID(),action:'CHECK_IN',credential,
+      location:{latitude:site.latitude,longitude:site.longitude,accuracyMetres:1,capturedAt:new Date().toISOString()},
+    }))
+    await expect(submit(qr)).rejects.toMatchObject({status:403})
+    const employee=await run((tx,c)=>tx.employee.create({data:{
+      organisationId:org.id,membershipId:c.membershipId,employeeCode:'E1',fullName:user.fullName,email:user.email,
+      position:'Guard',status:'active',employmentStartDate:new Date('2000-01-01'),employmentEndDate:new Date('2001-01-01'),
+    }}))
+    expect(await submit(qr)).toMatchObject({success:false,error:{code:'workplace_not_assigned'}})
+    await run(tx=>tx.employeeWorkplace.create({data:{organisationId:org.id,employeeId:employee.id,
+      workplaceId:site.id,effectiveFrom:employee.employmentStartDate}}))
+    expect(await submit(qr)).toMatchObject({success:false,error:{code:'employment_inactive'}})
+    await run(tx=>tx.employee.update({where:{id:employee.id},data:{employmentEndDate:null}}))
+    expect(await submit(qr)).toMatchObject({success:false,error:{code:'no_eligible_shift'}})
+    const pin=site.credentials!.pin === '00000' ? '00001' : '00000'
+    expect(await submit({method:'PIN',workplaceId:site.id,pin})).toMatchObject({success:false,error:{code:'invalid_pin'}})
+    await run((tx,c)=>sites.rotate(tx,c,site.id,'qr'))
+    expect(await submit(qr)).toMatchObject({success:false,error:{code:'invalid_qr'}})
+    expect(await run(tx=>tx.attendanceEvent.count({where:{employeeId:employee.id}}))).toBe(0)
+    expect(await run(tx=>tx.attendanceSession.count({where:{employeeId:employee.id}}))).toBe(0)
+  },30000)
+
   it('protects credentials, invitation redemption, concurrent quota and unrelated memberships', async () => {
     const db=app.get(Database), tenants=app.get(Tenants), sites=app.get(Workplaces), staff=app.get(Employees)
     const password=randomUUID()
@@ -31,7 +62,8 @@ describe('workforce', () => {
     const owner=await createUser(), person=await createUser()
     const a=await tenants.create(owner.id,'A'), b=await tenants.create(person.id,'B')
     const run=<T>(work:(tx:Tx,c:Workspace)=>Promise<T>)=>tenants.run(owner.id,a.id,work)
-    const w=await run((tx,c)=>sites.save(tx,c,{name:'Front',address:'Test',latitude:-13.95,longitude:33.78}))
+    const originalSite={name:'Front',address:'Test',latitude:-13.95,longitude:179.99985,locationSource:'MANUAL_MAP' as const}
+    const w=await run((tx,c)=>sites.save(tx,c,originalSite))
     expect(w.credentials).toMatchObject({pin:expect.stringMatching(/^\d{5}$/)})
     const [stored]=await run((tx,c)=>sites.list(tx,c))
     expect(stored.credentials?.pin).toBeUndefined()
@@ -49,8 +81,8 @@ describe('workforce', () => {
     const cookie=login.headers['set-cookie'][0].split(';')[0]
     const context=await request(app.getHttpServer()).get(`/api/v1/organisations/${a.id}/attendance/me/today`)
       .set('Cookie',cookie).expect(200)
-    expect(context.body.employee.employmentStartDate).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/)
-    expect(context.body.employee.employmentEndDate).toBe('2099-12-31T00:00:00.000Z')
+    expect(context.body.employee.employmentStartDate).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    expect(context.body.employee.employmentEndDate).toBe('2099-12-31')
     expectOpenApiResponse('AttendanceController_context',200,context.body)
     const rejected=await request(app.getHttpServer()).post(`/api/v1/organisations/${a.id}/attendance/attempts`)
       .set({Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1',Cookie:cookie})
@@ -83,23 +115,85 @@ describe('workforce', () => {
     const pool=new Database({datasourceUrl:url.href})
     const concurrent=new Tenants(pool), clock=app.get(Attendance)
     const submit=(input:AttemptInput)=>concurrent.run(person.id,a.id,(tx,c)=>clock.submit(tx,c,input))
+    // A real, non-zero distance across the antimeridian, just inside the 50 m boundary.
     const input:AttemptInput={action:'CHECK_IN',clientRequestId:randomUUID(),credential:{method:'QR',token:w.credentials!.qrToken},
-      location:{latitude:w.latitude,longitude:w.longitude,accuracyMetres:5,capturedAt:new Date().toISOString()}}
+      // A 90-second-old fix represents acquisition, QR decoding and network delay.
+      location:{latitude:w.latitude,longitude:-179.99985,accuracyMetres:5,capturedAt:new Date(Date.now()-90_000).toISOString()}}
     try {
+      const attemptsPath=`/api/v1/organisations/${a.id}/attendance/attempts`
+      const employeeHeaders={Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1',Cookie:cookie}
+      for (const invalid of [undefined, [], [input.location], {...input.location,accuracyMetres:undefined},
+        {...input.location,accuracyMetres:null}, {...input.location,accuracyMetres:-1}, {...input.location,accuracyMetres:'5'},
+        {...input.location,accuracyMetres:10001}, {...input.location,latitude:-91}, {...input.location,longitude:181},
+        {...input.location,latitude:undefined}, {...input.location,longitude:null}, {...input.location,capturedAt:undefined},
+        {...input.location,capturedAt:'2026-04-31T08:00:00+02:00'}, {...input.location,capturedAt:'2026-W44-3T12:00:00Z'}]) {
+        const response=await request(app.getHttpServer()).post(attemptsPath).set(employeeHeaders).send({...input,location:invalid}).expect(400)
+        expect(response.body).toMatchObject({success:false,error:{code:'INVALID_INPUT'}})
+      }
+      expect(await run(tx=>tx.attendanceAttempt.count({where:{clientRequestId:input.clientRequestId}}))).toBe(0)
+      // Pre-migration rows have no confirmation metadata. A legacy placeholder must fail closed.
+      await run(tx=>tx.workplace.update({where:{id:w.id},data:{
+        latitude:0,longitude:0,locationSource:null,locationConfirmedBy:null,locationConfirmedAt:null,
+      }}))
+      expect(await submit({...input,clientRequestId:randomUUID(),location:{...input.location,latitude:0,longitude:0}}))
+        .toMatchObject({success:false,verificationStatus:'REVIEW_REQUIRED',error:{code:'invalid_workplace_configuration',canRetry:false}})
+      // A real legacy point remains usable without inventing a confirming administrator.
+      await run(tx=>tx.workplace.update({where:{id:w.id},data:{latitude:w.latitude,longitude:w.longitude}}))
       expect(await submit({...input,clientRequestId:randomUUID(),location:{...input.location,longitude:0}})).toMatchObject({success:false,error:{code:'outside_boundary'}})
-      expect(await submit({...input,clientRequestId:randomUUID(),location:{...input.location,capturedAt:'2020-01-01T00:00:00Z'}})).toMatchObject({verificationStatus:'REVIEW_REQUIRED'})
+      for (const offset of [-121000,60000]) {
+        expect(await submit({...input,clientRequestId:randomUUID(),location:{...input.location,capturedAt:new Date(Date.now()+offset).toISOString()}}))
+          .toMatchObject({success:false,verificationStatus:'REVIEW_REQUIRED',error:{code:'stale_location'}})
+      }
+      for (const [location,detail] of [
+        [{...input.location,accuracyMetres:51},'uncertainty_over_limit'],
+        [{...input.location,longitude:w.longitude,latitude:w.latitude+0.00045},'boundary_overlap'],
+      ] as const) {
+        const response=await request(app.getHttpServer()).post(attemptsPath).set(employeeHeaders)
+          .send({...input,clientRequestId:randomUUID(),location}).expect(201)
+        expect(response.body).toMatchObject({success:false,verificationStatus:'REVIEW_REQUIRED',error:{code:'low_accuracy',detail}})
+        expectOpenApiResponse('AttendanceController_submit',201,response.body)
+      }
+      expect(await run(tx=>tx.attendanceSession.count({where:{employeeId:e.id}}))).toBe(0)
       const results=await Promise.all([submit(input),submit(input)])
       expect(results[0]).toEqual(results[1])
       expect(results[0]).toMatchObject({success:true,data:{attendanceStatus:'LATE'}})
+      const accepted=await run(tx=>tx.attendanceAttempt.findFirstOrThrow({where:{employeeId:e.id,clientRequestId:input.clientRequestId}}))
+      expect(accepted.distanceMetres).toBeGreaterThan(32)
+      expect(accepted.distanceMetres).toBeLessThan(33)
+      const event=await run(tx=>tx.attendanceEvent.findFirstOrThrow({where:{attendanceAttemptId:accepted.id}}))
+      expect(event.occurredAt).toEqual(accepted.serverReceivedAt)
+      expect(event.occurredAt).not.toEqual(accepted.deviceCapturedAt)
       expect(await submit({...input,clientRequestId:randomUUID()})).toMatchObject({success:false,error:{code:'duplicate_check_in'}})
       await expect(submit({...input,location:{...input.location,accuracyMetres:8}})).rejects.toThrow()
       const pin=w.credentials!.pin!
-      expect(await submit({...input,action:'CHECK_OUT',clientRequestId:randomUUID(),credential:{method:'PIN',pin,workplaceId:w.id}}))
-        .toMatchObject({success:true,data:{record:{sessionStatus:'COMPLETED'}}})
+      const checkouts=await Promise.all([randomUUID(), randomUUID()].map(clientRequestId=>submit({
+        ...input,action:'CHECK_OUT',clientRequestId,credential:{method:'PIN',pin,workplaceId:w.id},
+      })))
+      expect(checkouts).toEqual(expect.arrayContaining([
+        expect.objectContaining({success:true,data:expect.objectContaining({record:expect.objectContaining({sessionStatus:'COMPLETED'})})}),
+        expect.objectContaining({success:false,error:expect.objectContaining({code:'no_open_check_in'})}),
+      ]))
       expect(await run(tx=>tx.attendanceSession.count({where:{employeeId:e.id}}))).toBe(1)
       expect(await run(tx=>tx.attendanceEvent.count({where:{employeeId:e.id}}))).toBe(2)
       // Phase 17: capture the original attendance record before any correction.
       const original=await run(tx=>tx.attendanceSession.findFirstOrThrow({where:{employeeId:e.id}}))
+      const historic=()=>run(async tx=>({
+        attempts:await tx.attendanceAttempt.findMany({where:{employeeId:e.id},orderBy:{id:'asc'}}),
+        events:await tx.attendanceEvent.findMany({where:{employeeId:e.id},orderBy:{id:'asc'}}),
+        session:await tx.attendanceSession.findUniqueOrThrow({where:{id:original.id}}),
+      }))
+      const beforeMove=await historic()
+      await run((tx,c)=>sites.save(tx,c,{...originalSite,longitude:34,radiusMeters:20},w.id))
+      expect(await submit(input)).toEqual(results[0])
+      expect(await historic()).toEqual(beforeMove)
+      // A known, assigned PIN workplace with no active credential is a site configuration issue.
+      await run(tx=>tx.workplaceCredential.updateMany({where:{workplaceId:w.id,status:'ACTIVE'},data:{status:'REVOKED',revokedAt:new Date()}}))
+      const misconfigured=await request(app.getHttpServer()).post(attemptsPath).set(employeeHeaders).send({
+        ...input,clientRequestId:randomUUID(),credential:{method:'PIN',pin,workplaceId:w.id},
+      }).expect(201)
+      expect(misconfigured.body).toMatchObject({success:false,verificationStatus:'REVIEW_REQUIRED',
+        error:{code:'invalid_workplace_configuration',canRetry:false}})
+      expectOpenApiResponse('AttendanceController_submit',201,misconfigured.body)
       const corrections=app.get(Corrections)
       const correction=await concurrent.run(person.id,a.id,(tx,c)=>corrections.submit(tx,c,{
         type:'incorrect_record',date:shifts[0].workDate.toISOString().slice(0,10),reason:'Review the original arrival time',

@@ -8,14 +8,16 @@ import { Invitations } from './invitations.service'
 @Injectable()
 export class Employees {
   constructor(private invitations: Invitations) {}
-  async list(tx: Tx,c: Workspace,id?:string) {
-    const day = await localDate(tx,c)
+  async list(tx: Tx,c: Workspace,id?:string,day?:Date) {
+    const effectiveDay = day ?? await localDate(tx,c)
     const scope: Prisma.EmployeeWhereInput = {}
-    if (c.role==='EMPLOYEE') scope.membershipId=c.membershipId
-    if (c.role==='SUPERVISOR') scope.assignments={some:{...effective(day),workplace:await workplaceScope(tx,c)}}
+    if (c.role==='EMPLOYEE') { scope.membershipId=c.membershipId; scope.status='active' }
+    if (c.role==='SUPERVISOR') scope.assignments={some:{...effective(effectiveDay),workplace:await workplaceScope(tx,c,effectiveDay)}}
     const rows = await tx.employee.findMany({where:{organisationId:c.organisationId,id,...scope},orderBy:{fullName:'asc'},
-      include:{assignments:{where:{...effective(day),isPrimary:true}},schedules:{where:effective(day)}, membership:{select:{supervised:{select:{workplaceId:true}}}}}})
-    return rows.map(({assignments,schedules,membership,...employee}) => ({...employee,workplaceId:assignments[0]?.workplaceId ?? null,
+      include:{assignments:{where:{...effective(effectiveDay),isPrimary:true}},schedules:{where:effective(effectiveDay)}, membership:{select:{supervised:{select:{workplaceId:true}}}}}})
+    return rows.map(({assignments,schedules,membership,...employee}) => ({...employee,
+      employmentStartDate:employee.employmentStartDate.toISOString().slice(0,10),
+      employmentEndDate:employee.employmentEndDate?.toISOString().slice(0,10) ?? null,workplaceId:assignments[0]?.workplaceId ?? null,
       scheduleId:schedules[0]?.scheduleId ?? null,supervisedWorkplaceIds:membership?.supervised.map(w=>w.workplaceId) ?? []}))
   }
   private async assign(tx: Tx,c: Workspace,e: Employee,workplaceId:string|null) {

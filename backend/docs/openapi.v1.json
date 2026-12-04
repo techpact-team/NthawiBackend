@@ -56,6 +56,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -78,6 +88,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -148,6 +178,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -180,6 +220,16 @@
           },
           "503": {
             "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -266,6 +316,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -298,6 +358,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -341,7 +421,7 @@
         },
         "responses": {
           "200": {
-            "description": "Session description. A successful login sets the ws_session cookie; platform administrators must provide the current six-digit OTP.",
+            "description": "Ordinary session only; sets ws_session. platformAdmin is false.",
             "content": {
               "application/json": {
                 "schema": {
@@ -390,6 +470,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -422,6 +512,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -491,6 +601,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -513,6 +633,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -608,6 +748,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -630,6 +780,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -710,6 +880,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -732,6 +912,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -822,6 +1022,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -844,6 +1054,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -934,6 +1164,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -966,6 +1206,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1051,6 +1311,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1083,6 +1353,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1168,6 +1458,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1207,10 +1507,442 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "tags": [
           "Auth"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/login": {
+      "post": {
+        "operationId": "PlatformAuthController_login",
+        "parameters": [
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLoginInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Password and unused authenticator code required. Sets ws_admin_session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The endpoint rate limit was reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "tags": [
+          "PlatformAuth"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/me": {
+      "get": {
+        "operationId": "PlatformAuthController_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Current verified platform administrator.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SafeUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_admin_session": []
+          }
+        ],
+        "tags": [
+          "PlatformAuth"
+        ]
+      }
+    },
+    "/api/v1/platform/auth/logout": {
+      "post": {
+        "operationId": "PlatformAuthController_logout",
+        "parameters": [
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revokes the platform session."
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_admin_session": []
+          }
+        ],
+        "tags": [
+          "PlatformAuth"
         ]
       }
     },
@@ -1272,6 +2004,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1294,6 +2036,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1390,6 +2152,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1412,6 +2184,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1497,6 +2289,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1519,6 +2321,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1624,6 +2446,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1646,6 +2478,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1731,6 +2583,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1753,6 +2615,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1858,6 +2740,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1880,6 +2772,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1968,6 +2880,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -1990,6 +2912,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2068,6 +3010,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2090,6 +3042,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2173,6 +3145,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2195,6 +3177,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2244,7 +3246,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkplaceInput"
+                "$ref": "#/components/schemas/CreateWorkplaceInput"
               }
             }
           }
@@ -2300,6 +3302,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2322,6 +3334,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2417,6 +3449,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2439,6 +3481,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2554,6 +3616,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2576,6 +3648,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2697,6 +3789,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2719,6 +3821,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2807,6 +3929,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2829,6 +3961,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2934,6 +4086,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -2956,6 +4118,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3051,6 +4233,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3073,6 +4265,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3188,6 +4400,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3210,6 +4432,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3327,6 +4569,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3349,6 +4601,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3449,6 +4721,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3471,6 +4753,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3577,6 +4879,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3599,6 +4911,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3696,6 +5028,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3728,6 +5070,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3814,6 +5176,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3846,6 +5218,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -3928,6 +5320,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -3950,6 +5352,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4055,6 +5477,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4077,6 +5509,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4194,6 +5646,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4216,6 +5678,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4314,6 +5796,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4336,6 +5828,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4451,6 +5963,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4473,6 +5995,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4575,6 +6117,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4597,6 +6149,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4699,6 +6271,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4721,6 +6303,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4806,6 +6408,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4828,6 +6440,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4958,6 +6590,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -4980,6 +6622,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5110,6 +6772,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5132,6 +6804,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5262,6 +6954,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5284,6 +6986,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5414,6 +7136,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5436,6 +7168,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5566,6 +7318,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5588,6 +7350,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5718,6 +7500,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5747,6 +7539,26 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5757,6 +7569,1233 @@
         "summary": "List persisted attendance attempts that were rejected or require review.",
         "tags": [
           "Attendance"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/policy": {
+      "put": {
+        "operationId": "AttendanceSecurityController_policy",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecurityPolicy"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Owner-only. Applies to both clock actions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityPolicy"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/me": {
+      "get": {
+        "operationId": "AttendanceSecurityController_mine",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Own enrolments, including revoked and pending credentials.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonalCredentialStatus"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/credentials": {
+      "get": {
+        "operationId": "AttendanceSecurityController_directory",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner review directory; no key material.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PersonalCredentialStatus"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/registration/options": {
+      "post": {
+        "operationId": "AttendanceSecurityController_start",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "WebAuthn creation options (binary fields in base64url). Requires login within five minutes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The endpoint rate limit was reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/registration": {
+      "post": {
+        "operationId": "AttendanceSecurityController_finish",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegistrationInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Verify attestation; create pending enrolment. Replacement follows the same approval procedure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalCredentialStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/credentials/{id}/review": {
+      "post": {
+        "operationId": "AttendanceSecurityController_review",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "description": "Resource UUID.",
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CredentialDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Independent owner decision; approving a replacement revokes the old credential.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalCredentialStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/assertion/options": {
+      "post": {
+        "operationId": "AttendanceSecurityController_assertion",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Nthawi-Request",
+            "in": "header",
+            "description": "Required for every write operation. X-WorkSure-Request: 1 remains an accepted legacy alias.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssertionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Fresh challenge for one employee, session, organisation, clock action and request ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssertionOptions"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The endpoint rate limit was reached.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
+        ]
+      }
+    },
+    "/api/v1/organisations/{org}/attendance/security/indicators": {
+      "get": {
+        "operationId": "AttendanceSecurityController_indicators",
+        "parameters": [
+          {
+            "name": "org",
+            "required": true,
+            "in": "path",
+            "description": "Organisation UUID or slug.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Owner-only counts for the last seven days. Review signals, not determinations of misconduct.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewIndicator"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request input or business-rule validation failure.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The session is missing, expired, invalid, or credentials were rejected.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The account lacks permission, tenant membership, or the required write-request header/origin.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The requested resource does not exist in the accessible scope.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The operation conflicts with the current resource state.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The JSON request exceeds the 32 KB limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "ws_session": []
+          }
+        ],
+        "tags": [
+          "AttendanceSecurity"
         ]
       }
     },
@@ -5828,6 +8867,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5850,6 +8899,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5955,6 +9024,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -5977,6 +9056,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6065,6 +9164,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6087,6 +9196,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6204,6 +9333,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6226,6 +9365,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6353,6 +9512,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6375,6 +9544,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6505,6 +9694,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6527,6 +9726,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6657,6 +9876,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6679,6 +9908,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6809,6 +10058,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6831,6 +10090,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6958,6 +10237,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -6980,6 +10269,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7065,6 +10374,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7087,6 +10406,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7175,6 +10514,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7197,6 +10546,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7303,6 +10672,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7325,6 +10704,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7413,6 +10812,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7435,6 +10844,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7535,6 +10964,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7557,6 +10996,26 @@
           },
           "500": {
             "description": "The request failed. The response does not include internal error details.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7635,6 +11094,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7664,11 +11133,31 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
           {
-            "ws_session": []
+            "ws_admin_session": []
           }
         ],
         "summary": "List organisations in the platform administrator’s live access directory.",
@@ -7765,6 +11254,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7794,11 +11293,31 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
           {
-            "ws_session": []
+            "ws_admin_session": []
           }
         ],
         "summary": "Update an accessible organisation subscription (platform administrator MFA session required).",
@@ -7865,6 +11384,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -7894,11 +11423,31 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
           {
-            "ws_session": []
+            "ws_admin_session": []
           }
         ],
         "summary": "List manual payment records for organisations in the administrator directory.",
@@ -7995,6 +11544,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -8024,11 +11583,31 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
           {
-            "ws_session": []
+            "ws_admin_session": []
           }
         ],
         "summary": "Confirm or reject a pending manual payment (platform administrator MFA session required).",
@@ -8092,6 +11671,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -8121,11 +11710,31 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
           {
-            "ws_session": []
+            "ws_admin_session": []
           }
         ],
         "summary": "Read live platform API and database health (platform administrator MFA session required).",
@@ -8253,6 +11862,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -8285,6 +11904,16 @@
           },
           "503": {
             "description": "The service or export storage is unavailable.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8380,6 +12009,16 @@
               }
             }
           },
+          "408": {
+            "description": "The request timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "The operation conflicts with the current resource state.",
             "content": {
@@ -8419,6 +12058,16 @@
                 }
               }
             }
+          },
+          "504": {
+            "description": "The service transaction timed out.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -8435,7 +12084,7 @@
   },
   "info": {
     "title": "Nthawi API",
-    "description": "Nthawi API v1. Protected operations use the HTTP-only ws_session cookie and are scoped to the caller’s active organisation membership. Platform administration requires a session created with a valid single-use TOTP code. Every write request must include X-Nthawi-Request: 1 (the legacy X-WorkSure-Request: 1 is also accepted); writes are additionally checked against APP_ORIGIN.",
+    "description": "Ordinary requests use APP_ORIGIN and ws_session. Platform routes require ADMIN_ORIGIN and a separate password + TOTP session. Writes require X-Nthawi-Request: 1 (legacy X-WorkSure-Request: 1 also accepted).",
     "version": "1",
     "contact": {}
   },
@@ -8446,8 +12095,12 @@
       "ws_session": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "ws_session",
-        "description": "Opaque HTTP-only session cookie; set by POST /api/v1/auth/login."
+        "name": "ws_session"
+      },
+      "ws_admin_session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "ws_admin_session"
       }
     },
     "schemas": {
@@ -8473,13 +12126,19 @@
             "enum": [
               "INVALID_INPUT",
               "UNAUTHENTICATED",
+              "SESSION_EXPIRED",
               "FORBIDDEN",
               "NOT_FOUND",
               "CONFLICT",
               "TOO_LARGE",
               "RATE_LIMITED",
               "UNAVAILABLE",
-              "SERVER_ERROR"
+              "REQUEST_TIMEOUT",
+              "SERVER_ERROR",
+              "RECENT_LOGIN_REQUIRED",
+              "ATTENDANCE_VERIFICATION_FAILED",
+              "CREDENTIAL_PENDING",
+              "CREDENTIAL_REVOKED"
             ]
           },
           "message": {
@@ -8495,6 +12154,10 @@
       "ApiErrorResponse": {
         "type": "object",
         "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
           "success": {
             "type": "boolean",
             "enum": [
@@ -8510,6 +12173,7 @@
           }
         },
         "required": [
+          "requestId",
           "success",
           "error",
           "message"
@@ -8570,7 +12234,7 @@
           "otp": {
             "type": "string",
             "pattern": "^\\d{6}$",
-            "description": "Required for platform administrator accounts."
+            "description": "Legacy field; never grants platform access on ordinary login."
           }
         },
         "required": [
@@ -8734,6 +12398,32 @@
           "password"
         ]
       },
+      "AdminLoginInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "maxLength": 254,
+            "example": "alex@example.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "writeOnly": true
+          },
+          "otp": {
+            "type": "string",
+            "pattern": "^\\d{6}$",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "email",
+          "password",
+          "otp"
+        ]
+      },
       "CreateOrg": {
         "type": "object",
         "properties": {
@@ -8750,6 +12440,14 @@
       "OrganisationResponse": {
         "type": "object",
         "properties": {
+          "attendanceSecurity": {
+            "type": "string",
+            "enum": [
+              "optional",
+              "required",
+              "required_non_backup"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -8799,6 +12497,7 @@
           }
         },
         "required": [
+          "attendanceSecurity",
           "id",
           "name",
           "slug",
@@ -8828,19 +12527,28 @@
           },
           "minGpsAccuracyMeters": {
             "type": "number",
-            "minimum": 1
+            "nullable": true,
+            "description": "No organisation-wide accuracy limit. Use the assigned workplace maxAccuracyMetres."
           },
           "notifyLateArrivals": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true,
+            "description": "No organisation preference is stored for this setting."
           },
           "notifyMissedCheckouts": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true,
+            "description": "No organisation preference is stored for this setting."
           },
           "notifyCorrectionRequests": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true,
+            "description": "No organisation preference is stored for this setting."
           },
           "dailySummaryEmail": {
-            "type": "boolean"
+            "type": "boolean",
+            "nullable": true,
+            "description": "Daily summary email preferences are not stored."
           }
         },
         "required": [
@@ -8856,6 +12564,14 @@
       "WorkspaceDetailResponse": {
         "type": "object",
         "properties": {
+          "attendanceSecurity": {
+            "type": "string",
+            "enum": [
+              "optional",
+              "required",
+              "required_non_backup"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -8905,9 +12621,8 @@
           },
           "country": {
             "type": "string",
-            "enum": [
-              "Malawi"
-            ]
+            "nullable": true,
+            "description": "Country is not currently recorded."
           },
           "onboardingStep": {
             "type": "string",
@@ -8929,6 +12644,7 @@
           }
         },
         "required": [
+          "attendanceSecurity",
           "id",
           "name",
           "slug",
@@ -9112,11 +12828,44 @@
           },
           "radiusMeters": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 1000
           },
           "maxAccuracyMetres": {
             "type": "integer",
-            "minimum": 1
+            "minimum": 1,
+            "maximum": 500
+          },
+          "locationSource": {
+            "type": "string",
+            "enum": [
+              "DEVICE_GEOLOCATION",
+              "MANUAL_MAP",
+              null
+            ],
+            "nullable": true,
+            "description": "Null for a legacy location with unknown provenance."
+          },
+          "locationAccuracyMetres": {
+            "type": "number",
+            "nullable": true,
+            "description": "Device-reported uncertainty, in metres. Null for manual and legacy locations."
+          },
+          "locationCapturedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "locationConfirmedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "locationConfirmedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "description": "Confirming user ID, visible only to organisation owners."
           },
           "timezone": {
             "type": "string"
@@ -9164,6 +12913,11 @@
           "longitude",
           "radiusMeters",
           "maxAccuracyMetres",
+          "locationSource",
+          "locationAccuracyMetres",
+          "locationCapturedAt",
+          "locationConfirmedAt",
+          "locationConfirmedBy",
           "timezone",
           "policyVersion",
           "status",
@@ -9173,9 +12927,19 @@
           "credentials"
         ]
       },
-      "WorkplaceInput": {
+      "CreateWorkplaceInput": {
         "type": "object",
         "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -9186,15 +12950,25 @@
             "minLength": 1,
             "maxLength": 300
           },
-          "latitude": {
-            "type": "number",
-            "minimum": -90,
-            "maximum": 90
+          "locationSource": {
+            "type": "string",
+            "enum": [
+              "DEVICE_GEOLOCATION",
+              "MANUAL_MAP"
+            ],
+            "description": "Owner confirmation of the selected workplace coordinates and boundary."
           },
-          "longitude": {
+          "locationAccuracyMetres": {
             "type": "number",
-            "minimum": -180,
-            "maximum": 180
+            "minimum": 0,
+            "maximum": 500,
+            "nullable": true,
+            "description": "Device only: required horizontal uncertainty in metres, at most the effective maxAccuracyMetres."
+          },
+          "locationCapturedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Device only: required capture time, at most 120 seconds old or 30 seconds ahead."
           },
           "radiusMeters": {
             "type": "integer",
@@ -9229,10 +13003,93 @@
           }
         },
         "required": [
+          "latitude",
+          "longitude",
           "name",
           "address",
+          "locationSource"
+        ]
+      },
+      "WorkplaceInput": {
+        "type": "object",
+        "properties": {
+          "latitude": {
+            "type": "number",
+            "minimum": -90,
+            "maximum": 90
+          },
+          "longitude": {
+            "type": "number",
+            "minimum": -180,
+            "maximum": 180
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "address": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "locationSource": {
+            "type": "string",
+            "enum": [
+              "DEVICE_GEOLOCATION",
+              "MANUAL_MAP"
+            ],
+            "description": "Supply to explicitly confirm the location. Required when coordinates, radius or uncertainty limit change."
+          },
+          "locationAccuracyMetres": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 500,
+            "nullable": true,
+            "description": "Device only: required horizontal uncertainty in metres, at most the effective maxAccuracyMetres."
+          },
+          "locationCapturedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Device only: required capture time, at most 120 seconds old or 30 seconds ahead."
+          },
+          "radiusMeters": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000,
+            "description": "Radius in metres."
+          },
+          "maxAccuracyMetres": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 500,
+            "description": "Maximum accepted GPS accuracy in metres."
+          },
+          "geofenceEnabled": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Geofencing must remain enabled."
+          },
+          "timezone": {
+            "type": "string",
+            "format": "iana-timezone",
+            "example": "Africa/Blantyre"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          }
+        },
+        "required": [
           "latitude",
-          "longitude"
+          "longitude",
+          "name",
+          "address"
         ]
       },
       "EmployeeResponse": {
@@ -9277,11 +13134,11 @@
           },
           "employmentStartDate": {
             "type": "string",
-            "format": "date-time"
+            "format": "date"
           },
           "employmentEndDate": {
             "type": "string",
-            "format": "date-time",
+            "format": "date",
             "nullable": true
           },
           "status": {
@@ -9650,6 +13507,11 @@
       "AttendanceRecordResponse": {
         "type": "object",
         "properties": {
+          "reportDate": {
+            "type": "string",
+            "format": "date",
+            "description": "Organisation-local shift start date on register and report reads."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -9849,6 +13711,9 @@
           "code": {
             "type": "string",
             "enum": [
+              "attendance_verification_failed",
+              "credential_pending",
+              "credential_revoked",
               "invalid_qr",
               "workplace_not_assigned",
               "employment_inactive",
@@ -9859,8 +13724,28 @@
               "stale_location",
               "outside_boundary",
               "low_accuracy",
+              "invalid_workplace_configuration",
               "duplicate_check_in"
             ]
+          },
+          "message": {
+            "type": "string",
+            "description": "Safe explanation; absent on historical receipts."
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "uncertainty_over_limit",
+              "boundary_overlap",
+              "assertion_required",
+              "session_missing",
+              "challenge_missing_or_expired",
+              "credential_not_found",
+              "credential_policy_mismatch",
+              "user_handle_mismatch",
+              "invalid_assertion"
+            ],
+            "description": "Safe reason detail for low_accuracy or personal credential verification; absent on older receipts."
           },
           "canRetry": {
             "type": "boolean"
@@ -9878,6 +13763,11 @@
       "RejectedAttendanceReceiptResponse": {
         "type": "object",
         "properties": {
+          "clientRequestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Original submission ID; absent on historical receipts."
+          },
           "success": {
             "type": "boolean",
             "enum": [
@@ -9904,6 +13794,33 @@
           "attemptId",
           "verificationStatus",
           "error"
+        ]
+      },
+      "AssertionInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Base64url credential rawId."
+          },
+          "clientDataJSON": {
+            "type": "string"
+          },
+          "authenticatorData": {
+            "type": "string"
+          },
+          "signature": {
+            "type": "string"
+          },
+          "userHandle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientDataJSON",
+          "authenticatorData",
+          "signature"
         ]
       },
       "Credential": {
@@ -9957,7 +13874,8 @@
           },
           "capturedAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Selected device reading with an explicit timezone. At most 120 seconds old or 30 seconds ahead of server time."
           }
         },
         "required": [
@@ -9970,6 +13888,14 @@
       "AttemptInput": {
         "type": "object",
         "properties": {
+          "assertion": {
+            "description": "Fresh personal WebAuthn assertion when attendance security is enforced.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssertionInput"
+              }
+            ]
+          },
           "clientRequestId": {
             "type": "string",
             "format": "uuid"
@@ -10037,7 +13963,12 @@
             ]
           },
           "location": {
-            "$ref": "#/components/schemas/Location"
+            "description": "One selected position estimate; do not send a list of readings.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Location"
+              }
+            ]
           }
         },
         "required": [
@@ -10050,6 +13981,14 @@
       "AttendanceOrganisationContextResponse": {
         "type": "object",
         "properties": {
+          "attendanceSecurity": {
+            "type": "string",
+            "enum": [
+              "optional",
+              "required",
+              "required_non_backup"
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -10074,6 +14013,7 @@
           }
         },
         "required": [
+          "attendanceSecurity",
           "id",
           "name",
           "slug",
@@ -10085,6 +14025,25 @@
       "AttendanceContextResponse": {
         "type": "object",
         "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttendanceRecordResponse"
+            }
+          },
+          "openSession": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceRecordResponse"
+              }
+            ]
+          },
           "employee": {
             "$ref": "#/components/schemas/EmployeeResponse"
           },
@@ -10111,6 +14070,9 @@
           }
         },
         "required": [
+          "date",
+          "records",
+          "openSession",
           "employee",
           "workplace",
           "schedule",
@@ -10176,6 +14138,292 @@
           "rejectionReason",
           "reason",
           "distanceMeters"
+        ]
+      },
+      "SecurityPolicy": {
+        "type": "object",
+        "properties": {
+          "attendanceSecurity": {
+            "type": "string",
+            "enum": [
+              "optional",
+              "required",
+              "required_non_backup"
+            ]
+          }
+        },
+        "required": [
+          "attendanceSecurity"
+        ]
+      },
+      "PersonalCredentialStatus": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "revoked"
+            ]
+          },
+          "backupEligible": {
+            "type": "boolean"
+          },
+          "backedUp": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "employeeId",
+          "status",
+          "backupEligible",
+          "backedUp",
+          "createdAt"
+        ]
+      },
+      "CredentialDescriptor": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "public-key"
+            ]
+          },
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ]
+      },
+      "RegistrationOptions": {
+        "type": "object",
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "rp": {
+            "type": "object",
+            "required": [
+              "name",
+              "id"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              }
+            }
+          },
+          "user": {
+            "type": "object",
+            "required": [
+              "name",
+              "id",
+              "displayName"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "displayName": {
+                "type": "string"
+              }
+            }
+          },
+          "pubKeyCredParams": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "type",
+                "alg"
+              ],
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "alg": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "attestation": {
+            "type": "string",
+            "enum": [
+              "none"
+            ]
+          },
+          "authenticatorSelection": {
+            "type": "object",
+            "required": [
+              "userVerification"
+            ],
+            "properties": {
+              "userVerification": {
+                "type": "string",
+                "enum": [
+                  "required"
+                ]
+              }
+            }
+          },
+          "excludeCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialDescriptor"
+            }
+          }
+        },
+        "required": [
+          "challenge",
+          "timeout",
+          "pubKeyCredParams",
+          "attestation",
+          "excludeCredentials"
+        ]
+      },
+      "RegistrationInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Base64url credential rawId."
+          },
+          "clientDataJSON": {
+            "type": "string"
+          },
+          "attestationObject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "clientDataJSON",
+          "attestationObject"
+        ]
+      },
+      "CredentialDecision": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "reject",
+              "revoke"
+            ]
+          }
+        },
+        "required": [
+          "decision"
+        ]
+      },
+      "AssertionRequest": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "CHECK_IN",
+              "CHECK_OUT"
+            ]
+          },
+          "clientRequestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "action",
+          "clientRequestId"
+        ]
+      },
+      "AssertionOptions": {
+        "type": "object",
+        "properties": {
+          "challenge": {
+            "type": "string"
+          },
+          "rpId": {
+            "type": "string"
+          },
+          "timeout": {
+            "type": "number"
+          },
+          "userVerification": {
+            "type": "string",
+            "enum": [
+              "required"
+            ]
+          },
+          "allowCredentials": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CredentialDescriptor"
+            }
+          }
+        },
+        "required": [
+          "challenge",
+          "rpId",
+          "timeout",
+          "userVerification",
+          "allowCredentials"
+        ]
+      },
+      "ReviewIndicator": {
+        "type": "object",
+        "properties": {
+          "employeeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "indicator": {
+            "type": "string",
+            "enum": [
+              "replacements",
+              "verification_failures",
+              "revoked_key_presented",
+              "workplace_denials",
+              "rapid_transition"
+            ]
+          },
+          "count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "employeeId",
+          "indicator",
+          "count"
         ]
       },
       "CorrectionHistoryItemResponse": {
@@ -10353,7 +14601,8 @@
               "missed_check_out",
               "connection_failed",
               "location_unverified",
-              "incorrect_record"
+              "incorrect_record",
+              "credential_exception"
             ]
           },
           "reason": {
@@ -10446,7 +14695,9 @@
           },
           "grossDurationSeconds": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "nullable": true,
+            "description": "Sum of completed sessions only; null when none have a measured duration."
           },
           "attendancePercent": {
             "type": "number",
@@ -10518,7 +14769,9 @@
           },
           "grossDurationSeconds": {
             "type": "integer",
-            "minimum": 0
+            "minimum": 0,
+            "nullable": true,
+            "description": "Sum of completed sessions only; null when none have a measured duration."
           },
           "attendancePercent": {
             "type": "number",

@@ -19,10 +19,10 @@ export async function localDate(tx: Tx, c: Workspace) {
 export function effective(day: Date) {
   return { effectiveFrom: { lte:day }, OR:[{effectiveTo:null},{effectiveTo:{gte:day}}] }
 }
-export async function workplaceScope(tx: Tx,c: Workspace): Promise<Prisma.WorkplaceWhereInput> {
+export async function workplaceScope(tx: Tx,c: Workspace,day?:Date): Promise<Prisma.WorkplaceWhereInput> {
   const where = { organisationId:c.organisationId }
   if (c.role === 'OWNER') return where
   if (c.role === 'SUPERVISOR') return { ...where, supervisors:{some:{membershipId:c.membershipId}} }
   if (c.role !== 'EMPLOYEE') throw new ForbiddenException()
-  return { ...where, assignments:{some:{...effective(await localDate(tx,c)), employee:{membershipId:c.membershipId,status:'active'}}} }
+  return { ...where, assignments:{some:{...effective(day ?? await localDate(tx,c)), employee:{membershipId:c.membershipId,status:'active'}}} }
 }

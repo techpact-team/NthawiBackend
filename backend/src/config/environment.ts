@@ -17,5 +17,11 @@ export function environment(env: NodeJS.ProcessEnv = process.env) {
   }
   const port = Number(env.PORT ?? 3001)
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid API port.')
-  return { origin: origin.origin, port, production }
+  const adminOrigin = env.ADMIN_ORIGIN || undefined
+  if (adminOrigin) {
+    const admin = new URL(adminOrigin)
+    if (adminOrigin === origin.origin || admin.origin !== adminOrigin || !['https:', 'http:'].includes(admin.protocol) ||
+        (production && admin.protocol !== 'https:')) throw Error('ADMIN_ORIGIN must be a distinct trusted origin.')
+  }
+  return { origin: origin.origin, adminOrigin, port, production }
 }

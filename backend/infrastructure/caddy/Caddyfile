@@ -1,3 +1,5 @@
+# Three explicit host routes. Only Caddy publishes ports; the API and both
+# Next.js processes are private services on the proxy network.
 {$DOMAIN} {
     encode zstd gzip
     header Strict-Transport-Security "max-age=31536000"
@@ -7,4 +9,16 @@
     handle {
         respond 404
     }
+}
+
+{$WEB_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy web:3000
+}
+
+{$ADMIN_DOMAIN} {
+    encode zstd gzip
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy admin:3000
 }

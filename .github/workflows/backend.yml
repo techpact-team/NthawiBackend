@@ -15,6 +15,244 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Verify required infrastructure files and line endings
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          required_files=(
+            ".dockerignore"
+            ".gitattributes"
+            ".gitignore"
+            ".github/workflows/backend.yml"
+            ".github/workflows/deploy.yml"
+            "backend/compose.production.yml"
+            "backend/docs/deployment.md"
+            "backend/infrastructure/backups/Dockerfile"
+            "backend/infrastructure/backups/backup.sh"
+            "backend/infrastructure/caddy/Caddyfile"
+            "backend/infrastructure/docker/20-roles.sh"
+            "backend/infrastructure/docker/api.Dockerfile"
+            "backend/infrastructure/scripts/release.sh"
+            "backend/scripts/migrate.cjs"
+          )
+
+          for f in "${required_files[@]}"; do
+            test -f "$f"
+            git ls-files --error-unmatch "$f" >/dev/null
+          done
+
+          ignored_paths=(
+            "backups/test.dump"
+            "backup-drills/test.dump"
+            "test.dump"
+            "backup.env"
+            "production.env"
+            "restic-password"
+            "restic-repo/config"
+            "backend/infrastructure/backups/test.dump"
+            "backend/infrastructure/backups/backup.env"
+            "backend/infrastructure/backups/restic-password"
+          )
+
+          for p in "${ignored_paths[@]}"; do
+            git check-ignore -q "$p"
+          done
+
+          ! git check-ignore -q backend/infrastructure/backups/Dockerfile
+          ! git check-ignore -q backend/infrastructure/backups/backup.sh
+
+          lf_files=(
+            ".dockerignore"
+            ".gitattributes"
+            ".gitignore"
+            ".github/workflows/backend.yml"
+            ".github/workflows/deploy.yml"
+            "backend/compose.production.yml"
+            "backend/compose.yml"
+            "backend/docs/deployment.md"
+            "backend/docs/openapi.v1.json"
+            "backend/src/generated/api-types.ts"
+            "backend/infrastructure/backups/Dockerfile"
+            "backend/infrastructure/backups/backup.sh"
+            "backend/infrastructure/caddy/Caddyfile"
+            "backend/infrastructure/docker/20-roles.sh"
+            "backend/infrastructure/docker/api.Dockerfile"
+            "backend/infrastructure/scripts/release.sh"
+          )
+
+          python3 -c '
+          import sys
+          bad = [p for p in sys.argv[1:] if b"\r" in open(p, "rb").read()]
+          if bad:
+              print("CRLF detected in:", ", ".join(bad), file=sys.stderr)
+              sys.exit(1)
+          ' "${lf_files[@]}"
+
+      - name: Verify shell script syntax and ShellCheck
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh -n backend/infrastructure/docker/20-roles.sh
+          bash -n backend/infrastructure/backups/backup.sh
+          bash -n backend/infrastructure/scripts/release.sh
+          shellcheck \
+            backend/infrastructure/docker/20-roles.sh \
+            backend/infrastructure/backups/backup.sh \
+            backend/infrastructure/scripts/release.sh
+          ! bash backend/infrastructure/scripts/release.sh >/dev/null 2>&1
+          ! bash backend/infrastructure/scripts/release.sh ghcr.io/example/nthawi-api:v0.1.0 >/dev/null 2>&1
+
+      - name: Verify production Compose configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_dir=$(mktemp -d)
+          trap 'rm -rf "$tmp_dir"' EXIT
+
+          pg_pw=$(openssl rand -hex 24)
+          mig_pw=$(openssl rand -hex 24)
+          app_pw=$(openssl rand -hex 24)
+          bak_pw=$(openssl rand -hex 24)
+          cred_key=$(openssl rand -base64 32)
+          smtp_pw=$(openssl rand -hex 16)
+          restic_pw=$(openssl rand -hex 24)
+
+          for s in "$pg_pw" "$mig_pw" "$app_pw" "$bak_pw" "$cred_key" "$smtp_pw" "$restic_pw"; do
+            echo "::add-mask::$s"
+          done
+
+          prod_env="$tmp_dir/production.env"
+          backup_env="$tmp_dir/backup.env"
+          restic_pw_file="$tmp_dir/restic-password"
+          api_digest="ghcr.io/example/nthawi-api@sha256:$(printf '0%.0s' {1..64})"
+          frontend_digest="ghcr.io/example/nthawi-web@sha256:$(printf '1%.0s' {1..64})"
+
+          cat > "$prod_env" <<EOF
+          DOMAIN=api.nthawi.test
+          WEB_DOMAIN=web.nthawi.test
+          ADMIN_DOMAIN=admin.nthawi.test
+          APP_ORIGIN=https://web.nthawi.test
+          ADMIN_ORIGIN=https://admin.nthawi.test
+          FRONTEND_IMAGE=${frontend_digest}
+          POSTGRES_DB=nthawi
+          POSTGRES_PASSWORD=${pg_pw}
+          MIGRATION_DB_PASSWORD=${mig_pw}
+          APP_DB_PASSWORD=${app_pw}
+          CREDENTIAL_KEY=${cred_key}
+          SMTP_URL=smtps://mailer:${smtp_pw}@smtp.nthawi.test:465
+          MAIL_FROM=no-reply@nthawi.test
+          API_IMAGE=${api_digest}
+          EOF
+
+          cat > "$backup_env" <<EOF
+          PGUSER=nthawi_backup_login
+          PGPASSWORD=${bak_pw}
+          RESTIC_REPOSITORY=s3:https://s3.nthawi.test/nthawi-backups
+          AWS_ACCESS_KEY_ID=synthetic-access-key
+          AWS_SECRET_ACCESS_KEY=${smtp_pw}
+          EOF
+
+          printf '%s\n' "$restic_pw" > "$restic_pw_file"
+
+          ordinary_json=$(docker compose --env-file "$prod_env" -f backend/compose.production.yml config --format json)
+          node -e '
+            const cfg = JSON.parse(process.argv[1]);
+            const services = Object.keys(cfg.services).sort();
+            if (JSON.stringify(services) !== JSON.stringify(["admin", "api", "caddy", "db", "web"])) {
+              throw new Error("Unexpected default services: " + services.join(","));
+            }
+            for (const name of ["db", "api", "web", "admin"]) {
+              if ((cfg.services[name].ports || []).length !== 0) {
+                throw new Error(name + " must not publish ports");
+              }
+            }
+            if (JSON.stringify(Object.keys(cfg.services.api.networks || {}).sort()) !== JSON.stringify(["data", "proxy"])) {
+              throw new Error("api must join only the data and proxy networks");
+            }
+            for (const name of ["web", "admin"]) {
+              if (JSON.stringify(Object.keys(cfg.services[name].networks || {})) !== JSON.stringify(["proxy"])) {
+                throw new Error(name + " must join only the proxy network");
+              }
+              if (cfg.services[name].image !== cfg.services.web.image) {
+                throw new Error("web and admin must use the same reviewed frontend image");
+              }
+              if (cfg.services[name].environment.TRUSTED_PROXY_IPS !== cfg.services.caddy.networks.proxy.ipv4_address) {
+                throw new Error(name + " must trust only Caddy fixed immediate peer");
+              }
+            }
+            if (cfg.services.web.environment.NTHAWI_APP_AREA !== "web" ||
+                "NTHAWI_ADMIN_ORIGIN" in cfg.services.web.environment) {
+              throw new Error("ordinary frontend must use the web area without admin origin");
+            }
+            const adminEnv = cfg.services.admin.environment;
+            if (adminEnv.NTHAWI_APP_AREA !== "admin" || adminEnv.NTHAWI_ADMIN_ORIGIN !== cfg.services.api.environment.ADMIN_ORIGIN) {
+              throw new Error("administrator frontend must use admin area and exact ADMIN_ORIGIN");
+            }
+            if (adminEnv.NTHAWI_API_ORIGIN !== "https://" + cfg.services.caddy.environment.DOMAIN ||
+                cfg.services.web.environment.NTHAWI_API_ORIGIN !== adminEnv.NTHAWI_API_ORIGIN) {
+              throw new Error("both frontends must target the API hostname");
+            }
+            if (cfg.services.api.environment.ADMIN_ORIGIN === cfg.services.api.environment.APP_ORIGIN) {
+              throw new Error("administrator origin must differ from ordinary origin");
+            }
+            if (JSON.stringify(Object.keys(cfg.services.caddy.networks || {}).sort()) !== JSON.stringify(["proxy"]) ||
+                JSON.stringify(Object.keys(cfg.services.db.networks || {}).sort()) !== JSON.stringify(["data"])) {
+              throw new Error("Caddy and PostgreSQL must remain on separate networks");
+            }
+            const caddyProxyIp = cfg.services.caddy.networks.proxy.ipv4_address;
+            if (!caddyProxyIp || cfg.services.api.environment.TRUSTED_PROXY_IPS !== caddyProxyIp) {
+              throw new Error("API must trust only Caddy fixed immediate peer address");
+            }
+            const caddyPorts = (cfg.services.caddy.ports || []).map(p => `${p.target}:${p.published}`).sort();
+            if (JSON.stringify(caddyPorts) !== JSON.stringify(["443:443", "80:80"])) {
+              throw new Error("Unexpected caddy ports: " + caddyPorts.join(","));
+            }
+            for (const key of ["DOMAIN", "WEB_DOMAIN", "ADMIN_DOMAIN"]) {
+              if (!cfg.services.caddy.environment[key]) throw new Error("Missing Caddy host variable: " + key);
+            }
+            if (cfg.services.api.environment.NODE_ENV !== "production") {
+              throw new Error("api NODE_ENV must be production");
+            }
+            const dbUrl = new URL(cfg.services.api.environment.DATABASE_URL);
+            if (dbUrl.username !== "nthawi_app") {
+              throw new Error("api must use restricted runtime role nthawi_app");
+            }
+            const dbVol = (cfg.services.db.volumes || []).find(v => v.type === "volume" && v.source === "db");
+            if (!dbVol || dbVol.target !== "/var/lib/postgresql/data") {
+              throw new Error("db must use persistent named volume db");
+            }
+            for (const vol of ["db", "caddy_data", "caddy_config"]) {
+              if (!cfg.volumes[vol] || cfg.volumes[vol].external) {
+                throw new Error("Expected persistent managed volume: " + vol);
+              }
+            }
+          ' "$ordinary_json"
+
+          full_json=$(BACKUP_ENV_FILE="$backup_env" RESTIC_PASSWORD_HOST_FILE="$restic_pw_file" \
+            docker compose --env-file "$prod_env" --profile release --profile backup -f backend/compose.production.yml config --format json)
+          node -e '
+            const cfg = JSON.parse(process.argv[1]);
+            const services = Object.keys(cfg.services).sort();
+            if (JSON.stringify(services) !== JSON.stringify(["admin", "api", "backup", "caddy", "db", "migrate", "web"])) {
+              throw new Error("Expected all services with release+backup profiles");
+            }
+            const migUrl = new URL(cfg.services.migrate.environment.MIGRATION_DATABASE_URL);
+            if (migUrl.username !== "nthawi_migrate") {
+              throw new Error("migrate must use nthawi_migrate");
+            }
+            if (cfg.services.backup.environment.RESTIC_PASSWORD_FILE !== "/run/secrets/restic-password") {
+              throw new Error("Unexpected RESTIC_PASSWORD_FILE");
+            }
+          ' "$full_json"
+
+          if BACKUP_ENV_FILE="$tmp_dir/missing.env" \
+            docker compose --env-file "$prod_env" --profile backup -f backend/compose.production.yml config >/dev/null 2>&1; then
+            echo "ERROR: backup profile must fail when backup.env is missing" >&2
+            exit 1
+          fi
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
@@ -45,6 +283,7 @@ jobs:
             echo "MIGRATION_DATABASE_URL=postgresql://nthawi_migrate:$migration@127.0.0.1:55432/nthawi_test"
             echo "DATABASE_URL=postgresql://nthawi_app:$app@127.0.0.1:55432/nthawi_test?connection_limit=4"
             echo "APP_ORIGIN=http://localhost:3000"
+            echo "ADMIN_ORIGIN=http://localhost:3002"
             echo "CREDENTIAL_KEY=$credential"
             echo "MAIL_FROM=test@nthawi.test"
             echo "SMTP_URL=smtp://localhost:51025"
@@ -66,6 +305,9 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: API contract completeness
+        run: pnpm --filter @nthawi/api contract:check
+
       - name: Integration tests
         run: pnpm --filter @nthawi/api test:integration
 
@@ -83,6 +325,228 @@ jobs:
           docker build \
             -f backend/infrastructure/docker/api.Dockerfile \
             -t nthawi-api:verified .
+
+      - name: Build and verify backup Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            -f backend/infrastructure/backups/Dockerfile \
+            -t nthawi-backup:verified \
+            backend/infrastructure/backups
+
+          docker run --rm --entrypoint bash nthawi-backup:verified -c '
+            set -eu
+            test "$(id -u)" -ne 0
+            pg_dump --version | grep -q " 16\."
+            restic version >/dev/null
+            test -x /usr/local/bin/nthawi-backup
+          '
+
+      - name: Verify backup and restore compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tmp_dir=$(mktemp -d)
+          restore_name="nthawi-restore-ci-${GITHUB_RUN_ID:-local}-$$"
+          used_sudo=false
+
+          cleanup_backup_test() {
+            docker rm -f -v "$restore_name" >/dev/null 2>&1 || true
+            if [[ "$used_sudo" == true ]]; then
+              sudo rm -rf "$tmp_dir" || true
+            else
+              rm -rf "$tmp_dir" || true
+            fi
+          }
+          trap cleanup_backup_test EXIT
+
+          src_db=$(docker compose -p nthawi-ci -f backend/compose.yml ps -q db)
+          test -n "$src_db"
+          src_net=$(docker inspect "$src_db" --format '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}')
+          test -n "$src_net"
+
+          backup_login_pw=$(openssl rand -hex 24)
+          restic_pw=$(openssl rand -hex 24)
+          restore_pg_pw=$(openssl rand -hex 24)
+          restore_app_pw=$(openssl rand -hex 24)
+          restore_mig_pw=$(openssl rand -hex 24)
+          for s in "$backup_login_pw" "$restic_pw" "$restore_pg_pw" "$restore_app_pw" "$restore_mig_pw"; do
+            echo "::add-mask::$s"
+          done
+
+          docker exec -i -e PGPASSWORD="$POSTGRES_PASSWORD" "$src_db" \
+            psql -X -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB" -v backup_pw="$backup_login_pw" <<'SQL'
+          DROP ROLE IF EXISTS nthawi_backup_ci;
+          CREATE ROLE nthawi_backup_ci LOGIN NOINHERIT PASSWORD :'backup_pw';
+          GRANT CONNECT ON DATABASE nthawi_test TO nthawi_backup_ci;
+          GRANT nthawi_backup TO nthawi_backup_ci;
+          SQL
+
+          pg_uid=$(docker run --rm --entrypoint id nthawi-backup:verified -u)
+          pg_gid=$(docker run --rm --entrypoint id nthawi-backup:verified -g)
+
+          pw_file="$tmp_dir/restic-password"
+          empty_pw_file="$tmp_dir/empty-password"
+          repo_dir="$tmp_dir/restic-repo"
+          mkdir -p "$repo_dir"
+          printf '%s\n' "$restic_pw" > "$pw_file"
+          : > "$empty_pw_file"
+
+          if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+            used_sudo=true
+            chmod 0755 "$tmp_dir"
+            sudo chown "0:${pg_gid}" "$pw_file"
+            sudo chmod 0440 "$pw_file"
+            sudo chown "${pg_uid}:${pg_gid}" "$repo_dir"
+            sudo chmod 0700 "$repo_dir"
+          else
+            chmod 0755 "$tmp_dir"
+            chmod 0644 "$pw_file"
+            chmod 0777 "$repo_dir"
+          fi
+
+          if docker run --rm \
+            --network "$src_net" \
+            -e PGHOST=db \
+            -e PGDATABASE="$POSTGRES_DB" \
+            -e PGUSER=nthawi_backup_ci \
+            -e PGPASSWORD="$backup_login_pw" \
+            -e RESTIC_REPOSITORY=/repo \
+            -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+            -v "$repo_dir:/repo" \
+            -v "$empty_pw_file:/run/secrets/restic-password:ro" \
+            nthawi-backup:verified >/dev/null 2>&1; then
+            echo "ERROR: Backup container must fail on empty password file" >&2
+            exit 1
+          fi
+
+          docker run --rm --entrypoint restic \
+            -e RESTIC_REPOSITORY=/repo \
+            -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+            -v "$repo_dir:/repo" \
+            -v "$pw_file:/run/secrets/restic-password:ro" \
+            nthawi-backup:verified init >/dev/null
+
+          docker run --rm \
+            --network "$src_net" \
+            -e PGHOST=db \
+            -e PGDATABASE="$POSTGRES_DB" \
+            -e PGUSER=nthawi_backup_ci \
+            -e PGPASSWORD="$backup_login_pw" \
+            -e RESTIC_REPOSITORY=/repo \
+            -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+            -v "$repo_dir:/repo" \
+            -v "$pw_file:/run/secrets/restic-password:ro" \
+            nthawi-backup:verified
+
+          docker run --rm --entrypoint restic \
+            -e RESTIC_REPOSITORY=/repo \
+            -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+            -v "$repo_dir:/repo" \
+            -v "$pw_file:/run/secrets/restic-password:ro" \
+            nthawi-backup:verified snapshots --host nthawi-db --tag postgres --json \
+            | node -e '
+              const fs = require("node:fs");
+              const snaps = JSON.parse(fs.readFileSync(0, "utf8"));
+              if (!Array.isArray(snaps) || snaps.length !== 1) {
+                throw new Error("Expected exactly 1 snapshot in disposable repository");
+              }
+            '
+
+          docker run -d \
+            --name "$restore_name" \
+            -e POSTGRES_DB=nthawi_bootstrap_test \
+            -e POSTGRES_PASSWORD="$restore_pg_pw" \
+            -e APP_DB_PASSWORD="$restore_app_pw" \
+            -e MIGRATION_DB_PASSWORD="$restore_mig_pw" \
+            -v "$PWD/backend/infrastructure/docker/20-roles.sh:/docker-entrypoint-initdb.d/20-roles.sh:ro" \
+            postgis/postgis:16-3.5 >/dev/null
+
+          ready=false
+          for _ in $(seq 1 30); do
+            if docker exec "$restore_name" pg_isready -U postgres -d nthawi_bootstrap_test >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 2
+          done
+          test "$ready" = true
+
+          docker run --rm --entrypoint restic \
+            -e RESTIC_REPOSITORY=/repo \
+            -e RESTIC_PASSWORD_FILE=/run/secrets/restic-password \
+            -v "$repo_dir:/repo" \
+            -v "$pw_file:/run/secrets/restic-password:ro" \
+            nthawi-backup:verified dump latest nthawi.dump > "$tmp_dir/restored.dump"
+
+          test -s "$tmp_dir/restored.dump"
+          docker cp "$tmp_dir/restored.dump" "${restore_name}:/tmp/restored.dump"
+          docker exec "$restore_name" pg_restore --list /tmp/restored.dump >/dev/null
+
+          docker exec -i -e PGPASSWORD="$restore_pg_pw" "$restore_name" \
+            psql -X -v ON_ERROR_STOP=1 -U postgres -d nthawi_bootstrap_test -v database="$POSTGRES_DB" <<'SQL'
+          CREATE DATABASE :"database";
+          REVOKE ALL ON DATABASE :"database" FROM PUBLIC;
+          GRANT CONNECT, CREATE ON DATABASE :"database" TO nthawi_migrate;
+          GRANT CONNECT ON DATABASE :"database" TO nthawi_app;
+          GRANT CONNECT ON DATABASE :"database" TO nthawi_backup;
+          ALTER DATABASE :"database" SET timezone TO 'UTC';
+          SQL
+
+          docker exec -i -e PGPASSWORD="$restore_pg_pw" "$restore_name" \
+            psql -X -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB" <<'SQL'
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT ALL ON SCHEMA public TO nthawi_migrate;
+          GRANT USAGE ON SCHEMA public TO nthawi_app;
+          SQL
+
+          docker exec -e PGPASSWORD="$restore_pg_pw" "$restore_name" \
+            pg_restore -w -U postgres --exit-on-error --dbname="$POSTGRES_DB" /tmp/restored.dump
+          docker exec "$restore_name" rm -f /tmp/restored.dump
+
+          cat > "$tmp_dir/fingerprint.sql" <<'SQL'
+          SET TIME ZONE 'UTC';
+          SET row_security = off;
+          SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(md5(to_jsonb(t)::text), '','' ORDER BY md5(to_jsonb(t)::text))), md5('''')) FROM %I.%I AS t', 'table:' || tablename, schemaname, tablename)
+          FROM pg_tables WHERE schemaname='public' ORDER BY tablename
+          \gexec
+          SELECT 'extension', extname, extversion FROM pg_extension ORDER BY extname;
+          SELECT 'migration_count', count(*) FROM public._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL;
+          SELECT 'relation', c.relname, pg_get_userbyid(c.relowner), c.relrowsecurity, c.relforcerowsecurity,
+                 has_table_privilege('nthawi_app',c.oid,'SELECT'), has_table_privilege('nthawi_app',c.oid,'INSERT'),
+                 has_table_privilege('nthawi_app',c.oid,'UPDATE'), has_table_privilege('nthawi_app',c.oid,'DELETE'),
+                 has_table_privilege('nthawi_migrate',c.oid,'SELECT'), has_table_privilege('nthawi_migrate',c.oid,'INSERT'),
+                 has_table_privilege('nthawi_migrate',c.oid,'UPDATE'), has_table_privilege('nthawi_migrate',c.oid,'DELETE')
+          FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+          WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m') ORDER BY c.relname;
+          SELECT 'policy', tablename, policyname, md5(to_jsonb(p)::text)
+          FROM pg_policies p WHERE schemaname='public' ORDER BY tablename,policyname;
+          SELECT 'role', rolname, rolsuper, rolbypassrls, rolcanlogin, rolinherit, rolcreatedb, rolcreaterole
+          FROM pg_roles WHERE rolname IN ('nthawi_app','nthawi_migrate','nthawi_backup') ORDER BY rolname;
+          SELECT 'database', pg_get_userbyid(datdba), has_database_privilege('nthawi_app',datname,'CONNECT'),
+                 has_database_privilege('nthawi_migrate',datname,'CONNECT'), has_database_privilege('nthawi_backup',datname,'CONNECT')
+          FROM pg_database WHERE datname=current_database();
+          SELECT 'postgis_distance_check', round(ST_Distance(ST_SetSRID(ST_MakePoint(33.78,-13.95),4326)::geography,
+                 ST_SetSRID(ST_MakePoint(33.78,-13.95),4326)::geography))::int;
+          SQL
+
+          docker exec -i -e PGPASSWORD="$POSTGRES_PASSWORD" "$src_db" \
+            psql -X -qAt -w -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB" < "$tmp_dir/fingerprint.sql" > "$tmp_dir/source.fp"
+          docker exec -i -e PGPASSWORD="$restore_pg_pw" "$restore_name" \
+            psql -X -qAt -w -v ON_ERROR_STOP=1 -U postgres -d "$POSTGRES_DB" < "$tmp_dir/fingerprint.sql" > "$tmp_dir/restored.fp"
+
+          diff -u "$tmp_dir/source.fp" "$tmp_dir/restored.fp"
+          migration_count=$(find backend/prisma/migrations -mindepth 2 -name migration.sql | wc -l)
+          grep -qx "migration_count|$migration_count" "$tmp_dir/restored.fp"
+          grep -qx 'postgis_distance_check|0' "$tmp_dir/restored.fp"
+          for tbl in users organisations attendance_sessions payment_records subscription_plans; do
+            grep -Eq "^table:${tbl}\|[1-9][0-9]*\|" "$tmp_dir/restored.fp"
+          done
+
+          docker exec -e PGPASSWORD="$restore_app_pw" "$restore_name" \
+            psql -X -qAt -w -v ON_ERROR_STOP=1 -U nthawi_app -d "$POSTGRES_DB" -c 'SELECT count(*) FROM subscription_plans;' | grep -qx '5'
 
       - name: Production container smoke test
         run: |

@@ -15,8 +15,8 @@ import { CorrectionResponse } from '../../common/api-contract.dto'
 class Submit {
   @ApiProperty({ format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$' })
   @Matches(/^\d{4}-\d\d-\d\d$/) date!:string
-  @ApiProperty({ enum: ['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record'] })
-  @IsIn(['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record']) type!:string
+  @ApiProperty({ enum: ['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record','credential_exception'] })
+  @IsIn(['missed_check_in','missed_check_out','connection_failed','location_unverified','incorrect_record','credential_exception']) type!:string
   @ApiProperty({ minLength: 5, maxLength: 2000 })
   @IsString() @Length(5,2000) reason!:string
   @ApiPropertyOptional({ maxLength: 2000 })
@@ -80,6 +80,7 @@ export class Corrections {
     if(!r || r.requestedBy===c.userId) throw new ForbiddenException()
     if(r.status===input.decision) return r
     if(r.status!=='pending') throw new ConflictException()
+    if(r.type==='credential_exception' && !input.note?.trim()) throw new BadRequestException()
     await tx.$queryRaw`SELECT id FROM employees WHERE id=${r.employeeId}::uuid FOR UPDATE`
     const scope={organisationId:c.organisationId,employeeId:r.employeeId,workplaceId:r.workplaceId,plannedShiftId:r.plannedShiftId}
     const shift=await tx.plannedShift.findFirstOrThrow({where:{id:r.plannedShiftId,organisationId:c.organisationId},include:{session:true}})

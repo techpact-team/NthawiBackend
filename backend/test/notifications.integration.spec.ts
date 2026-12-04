@@ -89,6 +89,14 @@ for (const owner of [a, b]) {
 
     expect(queued).toBe(2)
 
+    // Simulate a process/worker interruption after writes but before commit.
+    // The job and its notifications must roll back together, then retry cleanly.
+    await expect(tenants.run(owner.user.id, owner.org.id, async interrupted => {
+      await jobs.process(interrupted, owner.org.id)
+      throw new Error('Simulated notification worker interruption')
+    })).rejects.toThrow('Simulated notification worker interruption')
+    expect(await tx.outboxEvent.count({where:{organisationId:c.organisationId,processedAt:null}})).toBe(2)
+
     await jobs.process(tx, owner.org.id)
     await jobs.process(tx, owner.org.id)
 

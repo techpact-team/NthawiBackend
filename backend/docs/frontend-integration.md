@@ -72,7 +72,7 @@ For a regenerated client, use the OpenAPI path types or regenerate from `openapi
 
 ## 4. Recommended application sequence
 
-1. **Authenticate:** register, verify the one-time activation token, then login. For a platform administrator, request a current six-digit authenticator code and include it as `otp` on login. Call `GET /auth/me` on app start to restore the user and active memberships.
+1. **Authenticate ordinary users:** register, verify the one-time activation token, then call `/auth/login`; restore identity and memberships with `/auth/me`. Platform administrators sign in only from the dedicated admin origin through `/platform/auth/login` with password and current TOTP, then restore that separate session through `/platform/auth/me`. An OTP on ordinary `/auth/login` never creates an admin session.
 2. **Choose an organisation:** use `/organisations` and persist only the selected organisation ID/slug as UI preference. The server rechecks membership on every request.
 3. **Complete setup:** read `/organisations/{org}` or `/onboarding`; create a workplace, schedule and employee through the corresponding APIs; advance the onboarding step. Resume by reading server state after reload.
 4. **Load workspace data:** use the date-range endpoints for attendance and reports. Use role-filtered API results directly; do not broaden access by client-side filters or role flags.
@@ -80,6 +80,28 @@ For a regenerated client, use the OpenAPI path types or regenerate from `openapi
 6. **Resolve problems:** show rejected/review-required attempt results as unverified. A correction request is a separate workflow with a reason and optional proposed local times. Refresh correction state after review.
 7. **Use reports and exports:** parse report CSV as a file download. Stored exports require object storage; request an export, then use its short-lived URL promptly.
 8. **Handle billing:** display a payment submission as awaiting confirmation. The API records a manual reference and has no payment gateway callback or automatic transfer.
+
+### Selecting a workplace or attendance location
+
+- **Workplace:** start with no selection. Do not save a map’s initial centre or fallback coordinates. Show the chosen point, radius and uncertainty limit to the owner before confirmation. For a deliberate map selection send `locationSource: "MANUAL_MAP"`; never fabricate GPS evidence for it. For a device fix send `locationSource: "DEVICE_GEOLOCATION"`, `locationAccuracyMetres: position.coords.accuracy` and `locationCapturedAt: new Date(position.timestamp).toISOString()`. Send numeric `latitude` and `longitude` in either case. On `PUT`, supply a source only for a deliberate confirmation; an unchanged location does not require recapture for an unrelated edit.
+- **Clock attempt:** acquire location only on user action in a secure context with permission. Request a fresh high-accuracy estimate (`enableHighAccuracy: true`, `maximumAge: 0`, bounded timeout). The frontend acquisition guard should reject a fix that is already stale when selected; it may be stricter than the server policy. The backend independently compares the original `position.timestamp` with PostgreSQL’s request receipt time and allows up to 120 seconds old or 30 seconds ahead. GPS acquisition, QR scanning, slow-device work, network transit and request processing all consume that server window. Keep the selected fix’s original timestamp; never replace it with submission time. If it expires before receipt, reacquire and use a new request UUID. If comparing several estimates, select the freshest sufficiently accurate fix, preferring smaller uncertainty among comparable readings. Stop acquisition when selected, cancelled or timed out. Submit just `{latitude, longitude, accuracyMetres, capturedAt}` in `location` for either QR or PIN. On denial or timeout, offer a retry or correction; never substitute a map pin.
+- **Feedback:** `stale_location`: reacquire/check device clock. `low_accuracy` with `detail: "uncertainty_over_limit"`: seek a clearer signal with lower reported accuracy. `low_accuracy` with `detail: "boundary_overlap"`: move farther inside the workplace and reacquire. `outside_boundary`: check the selected workplace and physical position. `invalid_workplace_configuration`: ask the owner to check the workplace boundary and credentials; employee retries cannot repair it. Do not expand the radius to make an attempt succeed. Display confirmed attendance only for `success: true`. Retry the same payload with the same UUID; a new reading requires a new UUID. See the [API contract](api-contract.md#attendance-attempts-and-corrections) for exact limits and statuses.
+
+### Personal attendance credentials
+
+The employee context returns the organisation’s `attendanceSecurity` policy. `optional` keeps existing QR/PIN attendance working without WebAuthn. For `required` or `required_non_backup`, fetch `/attendance/security/me` and show whether a credential is pending, approved, rejected or revoked. Never present an HTTP 201 attendance rejection as a successful clock event.
+
+For enrollment, require a recent login, fetch `/attendance/security/registration/options`, decode its base64url `challenge`, `user.id` and `excludeCredentials[].id` into `Uint8Array` values, then call `navigator.credentials.create({publicKey})`. Encode the returned `rawId`, `clientDataJSON` and `attestationObject` as base64url and post them to `/attendance/security/registration`. Display the resulting `pending` state until the employer approves it. The API returns only credential status; public-key material stays server-side.
+
+For a required clock action, generate one UUID `clientRequestId`, request `/attendance/security/assertion/options` with that ID and the intended action, decode `challenge` and `allowCredentials[].id`, then call `navigator.credentials.get({publicKey})`. Send the base64url `rawId`, `clientDataJSON`, `authenticatorData` and `signature` as the attendance `assertion`, together with the same action and request ID. Do not change the capture timestamp or request ID during a retry. If a challenge or assertion expires or fails, obtain a fresh challenge and use a new request ID. A retry of a durably processed request with the same payload returns its saved receipt even though its challenge has been consumed.
+
+`required_non_backup` only accepts credentials reported as not backup-eligible. Passkeys may sync between devices; this policy does not prove a unique physical phone. For a lost or unsupported device, enroll a replacement for employer approval or use a `credential_exception` correction with proposed local times and a reason. An owner or workplace-scoped supervisor must approve it with a review note; the system records a correction event and does not silently bypass an enforced policy. WebAuthn user verification is performed by the authenticator; the server stores public keys and counters, not biometric templates.
+
+### Employee data and report consistency
+
+`/attendance/me/today` and `/attendance/me/history` are scoped to the authenticated employee membership and organisation. Their record rows, employer attendance lists, dashboard summary, reports and CSV export come from the same planned shifts and attendance sessions. Use `reportDate` for organisation-local grouping and preserve `checkIn.at`/`checkOut.at` as instants. Incomplete sessions have no checkout and `grossDurationSeconds: null`; an empty duration total is `null`, while a measured zero remains `0`. A missing workplace, schedule, country, organisation GPS setting or notification preference is `null`; an empty list is an actual empty result. Show API errors distinctly from both null data and empty collections.
+
+The platform administrator UI must use the separate `ws_admin_session` managed by the browser. It is `HttpOnly`; do not copy it into local storage or send it to ordinary endpoints. Deploy the administrator application at the exact configured `ADMIN_ORIGIN`, call `https://api.nthawi.tech/api/v1/platform/...` with `credentials: 'include'`, and send `X-Nthawi-Request: 1` plus the admin page’s `Origin` on writes. Ordinary app requests continue using `APP_ORIGIN` and `ws_session`.
 
 ## 5. Date, time and filter handling
 
@@ -89,7 +111,7 @@ Send correction proposed times as local `HH:mm`; do not convert them to UTC in t
 
 ## 6. Error and retry handling
 
-HTTP-level errors use `{ success: false, error: { code, message }, message }`. Branch on HTTP status and `error.code`, and show the safe API message. There is no `fields` object. A network failure has no API envelope. For a write timeout, reconcile state before retrying:
+HTTP-level errors use `{ success: false, error: { code, message }, message, requestId }`, with the same identifier in `X-Request-Id`. Branch on HTTP status and `error.code`, show the safe API message, and include the request ID in support diagnostics. There is no `fields` object. A network failure has no API envelope. For a write timeout, reconcile state before retrying:
 
 - Attendance attempts are idempotent for the same employee, organisation, `clientRequestId`, and payload. Reusing the ID with changed content returns `409`.
 - Payments are deduplicated by payment method and reference.
@@ -105,4 +127,3 @@ The backend sets `Cache-Control: no-store`. Avoid storing confidential employee 
 - The API does not provide an offline clock queue. Keep any unsent offline draft client-side and submit a correction request after reconnecting if the employee requests review.
 - Attendance, live, records and timesheets routes are aliases for the same role-scoped record collection. Attendance, punctuality and working-hours report names currently return the same daily summary fields.
 - Schedule deletion is an empty `200` response. Do not assume it returns `204`.
-

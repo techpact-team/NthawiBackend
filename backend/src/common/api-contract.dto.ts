@@ -1,13 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 
 export class ApiErrorDetailResponse {
-  @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'RATE_LIMITED', 'UNAVAILABLE', 'SERVER_ERROR'] })
+  @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'RATE_LIMITED', 'UNAVAILABLE', 'REQUEST_TIMEOUT','SERVER_ERROR','RECENT_LOGIN_REQUIRED','ATTENDANCE_VERIFICATION_FAILED','CREDENTIAL_PENDING','CREDENTIAL_REVOKED'] })
   code!: string
   @ApiProperty({ example: 'Check the supplied information.' }) message!: string
 }
 
 /** Public error envelope emitted by SafeErrors and the pre-routing write guard. */
 export class ApiErrorResponse {
+  @ApiProperty({format:'uuid'}) requestId!:string
   @ApiProperty({ enum: [false] }) success!: false
   @ApiProperty({ type: ApiErrorDetailResponse }) error!: ApiErrorDetailResponse
   @ApiProperty({ example: 'Check the supplied information.' }) message!: string
@@ -40,6 +41,7 @@ export class AuthDescriptionResponse {
 }
 
 export class OrganisationResponse {
+  @ApiProperty({enum:['optional','required','required_non_backup']}) attendanceSecurity!:string
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty() name!: string
   @ApiProperty() slug!: string
@@ -58,15 +60,15 @@ export class OrganisationResponse {
 export class WorkspaceSettingsResponse {
   @ApiProperty({ enum: [5] }) pinLength!: 5
   @ApiProperty() allowPinEntry!: boolean
-  @ApiProperty({ minimum: 1 }) minGpsAccuracyMeters!: number
-  @ApiProperty() notifyLateArrivals!: boolean
-  @ApiProperty() notifyMissedCheckouts!: boolean
-  @ApiProperty() notifyCorrectionRequests!: boolean
-  @ApiProperty() dailySummaryEmail!: boolean
+  @ApiProperty({type:'number',nullable:true,description:'No organisation-wide accuracy limit. Use the assigned workplace maxAccuracyMetres.'}) minGpsAccuracyMeters!:number|null
+  @ApiProperty({type:'boolean',nullable:true,description:'No organisation preference is stored for this setting.'}) notifyLateArrivals!: boolean|null
+  @ApiProperty({type:'boolean',nullable:true,description:'No organisation preference is stored for this setting.'}) notifyMissedCheckouts!: boolean|null
+  @ApiProperty({type:'boolean',nullable:true,description:'No organisation preference is stored for this setting.'}) notifyCorrectionRequests!: boolean|null
+  @ApiProperty({type:'boolean',nullable:true,description:'Daily summary email preferences are not stored.'}) dailySummaryEmail!: boolean|null
 }
 
 export class WorkspaceDetailResponse extends OrganisationResponse {
-  @ApiProperty({ enum: ['Malawi'] }) country!: 'Malawi'
+  @ApiProperty({type:'string',nullable:true,description:'Country is not currently recorded.'}) country!:string|null
   @ApiProperty({ enum: ['organisation', 'workplace', 'hours', 'employees', 'qr', 'done'] }) onboardingStep!: string
   @ApiProperty({ type: WorkspaceSettingsResponse }) settings!: WorkspaceSettingsResponse
   @ApiProperty({ type: 'string', nullable: true }) industry!: string | null
@@ -102,8 +104,13 @@ export class WorkplaceResponse {
   @ApiProperty() address!: string
   @ApiProperty({ minimum: -90, maximum: 90 }) latitude!: number
   @ApiProperty({ minimum: -180, maximum: 180 }) longitude!: number
-  @ApiProperty({ type: 'integer', minimum: 1 }) radiusMeters!: number
-  @ApiProperty({ type: 'integer', minimum: 1 }) maxAccuracyMetres!: number
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 1000 }) radiusMeters!: number
+  @ApiProperty({ type: 'integer', minimum: 1, maximum: 500 }) maxAccuracyMetres!: number
+  @ApiProperty({ type: 'string', enum: ['DEVICE_GEOLOCATION','MANUAL_MAP',null], nullable: true, description: 'Null for a legacy location with unknown provenance.' }) locationSource!: string | null
+  @ApiProperty({ type: 'number', nullable: true, description: 'Device-reported uncertainty, in metres. Null for manual and legacy locations.' }) locationAccuracyMetres!: number | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) locationCapturedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) locationConfirmedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'Confirming user ID, visible only to organisation owners.' }) locationConfirmedBy!: string | null
   @ApiProperty() timezone!: string
   @ApiProperty({ type: 'integer' }) policyVersion!: number
   @ApiProperty({ enum: ['active', 'inactive'] }) status!: string
@@ -123,8 +130,8 @@ export class EmployeeResponse {
   @ApiProperty({ type: 'string', nullable: true }) phone!: string | null
   @ApiProperty() position!: string
   @ApiProperty({ enum: ['employee', 'supervisor'] }) role!: string
-  @ApiProperty({ type: 'string', format: 'date-time' }) employmentStartDate!: Date
-  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) employmentEndDate!: Date | null
+  @ApiProperty({ type: 'string', format: 'date' }) employmentStartDate!: string
+  @ApiProperty({ type: 'string', format: 'date', nullable: true }) employmentEndDate!: string | null
   @ApiProperty() status!: string
   @ApiProperty({ format: 'date-time' }) createdAt!: Date
   @ApiProperty({ format: 'date-time' }) updatedAt!: Date
@@ -166,6 +173,7 @@ export class AttendanceEventResponse {
 }
 
 export class AttendanceRecordResponse {
+  @ApiPropertyOptional({format:'date',description:'Organisation-local shift start date on register and report reads.'}) reportDate?:string
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty({ format: 'uuid' }) plannedShiftId!: string
   @ApiProperty({ format: 'uuid' }) organisationId!: string
@@ -210,13 +218,18 @@ export class AcceptedAttendanceReceiptResponse {
 }
 
 export class AttendanceRejectionErrorResponse {
-  @ApiProperty({ enum: ['invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin', 'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy', 'duplicate_check_in'] })
+  @ApiProperty({ enum: ['attendance_verification_failed','credential_pending','credential_revoked','invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin', 'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy', 'invalid_workplace_configuration', 'duplicate_check_in'] })
   code!: string
+  @ApiPropertyOptional({description:'Safe explanation; absent on historical receipts.'}) message?:string
+  @ApiPropertyOptional({ enum: ['uncertainty_over_limit','boundary_overlap','assertion_required','session_missing','challenge_missing_or_expired',
+    'credential_not_found','credential_policy_mismatch','user_handle_mismatch','invalid_assertion'],
+    description: 'Safe reason detail for low_accuracy or personal credential verification; absent on older receipts.' }) detail?: string
   @ApiProperty() canRetry!: boolean
   @ApiProperty() canRequestCorrection!: boolean
 }
 
 export class RejectedAttendanceReceiptResponse {
+  @ApiPropertyOptional({format:'uuid',description:'Original submission ID; absent on historical receipts.'}) clientRequestId?:string
   @ApiProperty({ enum: [false] }) success!: false
   @ApiProperty({ format: 'uuid' }) attemptId!: string
   @ApiProperty({ enum: ['REJECTED', 'REVIEW_REQUIRED'] }) verificationStatus!: string
@@ -237,6 +250,7 @@ export class AttendanceAttemptListItemResponse {
 }
 
 export class AttendanceOrganisationContextResponse {
+  @ApiProperty({enum:['optional','required','required_non_backup']}) attendanceSecurity!:string
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty() name!: string
   @ApiProperty() slug!: string
@@ -246,6 +260,9 @@ export class AttendanceOrganisationContextResponse {
 }
 
 export class AttendanceContextResponse {
+  @ApiProperty({format:'date'}) date!:string
+  @ApiProperty({type:[AttendanceRecordResponse]}) records!:AttendanceRecordResponse[]
+  @ApiProperty({type:AttendanceRecordResponse,nullable:true}) openSession!:AttendanceRecordResponse|null
   @ApiProperty({ type: EmployeeResponse }) employee!: EmployeeResponse
   @ApiProperty({ type: WorkplaceResponse, nullable: true }) workplace!: WorkplaceResponse | null
   @ApiProperty({ type: ScheduleResponse, nullable: true }) schedule!: ScheduleResponse | null
@@ -297,7 +314,7 @@ export class DashboardSummaryResponse {
   @ApiProperty({ type: 'integer', minimum: 0 }) working!: number
   @ApiProperty({ type: 'integer', minimum: 0 }) incomplete!: number
   @ApiProperty({ type: 'integer', minimum: 0 }) checkedOut!: number
-  @ApiProperty({ type: 'integer', minimum: 0 }) grossDurationSeconds!: number
+  @ApiProperty({ type: 'integer', minimum: 0, nullable:true,description:'Sum of completed sessions only; null when none have a measured duration.' }) grossDurationSeconds!: number | null
   @ApiProperty({ type: 'number', nullable: true }) attendancePercent!: number | null
   @ApiProperty({ type: 'number', nullable: true }) punctualityPercent!: number | null
 }

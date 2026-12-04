@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Injectable, Module, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common'
+import { BadRequestException, Body, Controller, ForbiddenException, Get, Injectable, Module, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common'
 import { Interval } from '@nestjs/schedule'
 import { IsOptional, IsUUID, Matches } from 'class-validator'
 import { Database } from '../../database/database.module'
@@ -6,7 +6,7 @@ import { Tenants, Tx, Workspace } from '../../database/tenant'
 import type { Identity } from '../auth/auth.service'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import { generateShifts } from '../schedules/shifts'
-import { workplaceScope } from '../workforce/workforcescope'
+import { localDate, workplaceScope } from '../workforce/workforcescope'
 import { Employees } from '../workforce/employees.service'
 import { Workplaces } from '../workforce/workplaces.service'
 import { WorkforceModule } from '../workforce/workforce.module'
@@ -18,6 +18,8 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractOneOfResponse, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiRangeQuery, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { AcceptedAttendanceReceiptResponse, AttendanceAttemptListItemResponse, AttendanceContextResponse, AttendanceRecordResponse, RejectedAttendanceReceiptResponse } from '../../common/api-contract.dto'
+import { log, runExclusiveJob, runTenantJobs } from '../../common/diagnostics'
+import { AttendanceSecurityController } from './security.controller'
 
 export class RangeQuery {
   @ApiProperty({ format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$', description: 'Inclusive local work date.' })
@@ -35,35 +37,61 @@ export function dates(q:RangeQuery) {
     lte<gte || +lte-+gte>366*86400_000) throw new BadRequestException()
   return {gte,lte}
 }
+async function reportPeriod(tx:Tx,c:Workspace,q:RangeQuery) {
+  dates(q)
+  const [period]=await tx.$queryRaw<{gte:Date;lt:Date;timezone:string;serverNow:Date}[]>`
+    SELECT ${q.from}::date::timestamp AT TIME ZONE timezone AS gte,
+      (${q.to}::date+1)::timestamp AT TIME ZONE timezone AS lt, timezone,
+      clock_timestamp()::timestamptz(3) AS "serverNow"
+    FROM organisations WHERE id=${c.organisationId}::uuid`
+  return period
+}
 @Injectable()
 export class Register {
   constructor(private db:Database,private sites:Workplaces,private schedules:Schedules,private employees:Employees) {}
   async rows(tx:Tx,c:Workspace,q:RangeQuery,personal=false) {
-    const workDate=dates(q)
+    const {gte,lt,timezone,serverNow}=await reportPeriod(tx,c,q)
     const employeeId=personal || c.role==='EMPLOYEE'?(await self(tx,c)).id:q.employeeId
     await generateShifts(tx,c.organisationId,employeeId ?? null)
     const shifts=await tx.plannedShift.findMany({where:{organisationId:c.organisationId,employeeId,workplaceId:q.workplaceId,
-      workplace:await workplaceScope(tx,c),workDate},include:{session:true},orderBy:[{workDate:'desc'},{id:'asc'}]})
-    return shifts.map(s=>record(s,s.session))
+      workplace:!personal && c.role==='SUPERVISOR'?await workplaceScope(tx,c):undefined,
+      scheduledStartAt:{gte,lt}},include:{session:true},orderBy:[{scheduledStartAt:'desc'},{id:'asc'}]})
+    const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'})
+    return shifts.map(s=>({...record(s,s.session,serverNow),reportDate:calendar.format(s.scheduledStartAt)}))
   }
   async context(tx:Tx,c:Workspace) {
-    const e=await self(tx,c)
-    const [employee]=await this.employees.list(tx,c,e.id)
-    const org=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{id:true,name:true,slug:true,timezone:true}})
-    const [site]=employee.workplaceId ? await this.sites.list(tx,{...c,role:'EMPLOYEE'},employee.workplaceId) : []
-    const [schedule]=employee.scheduleId?await this.schedules.list(tx,c,employee.scheduleId):[]
-    return {employee,workplace:site ?? null,schedule:schedule ?? null,organisation:{...org,pinLength:5,allowPinEntry:true}}
+    const day=await localDate(tx,c)
+    const employeeContext={...c,role:'EMPLOYEE'}
+    const [employee]=await this.employees.list(tx,employeeContext,undefined,day)
+    if (!employee) throw new ForbiddenException()
+    const org=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{id:true,name:true,slug:true,timezone:true,attendanceSecurity:true}})
+    const [site]=employee.workplaceId ? await this.sites.list(tx,employeeContext,employee.workplaceId,day) : []
+    const [schedule]=employee.scheduleId?await this.schedules.list(tx,employeeContext,employee.scheduleId,day):[]
+    const date=day.toISOString().slice(0,10)
+    const [clock]=await tx.$queryRaw<{at:Date}[]>`SELECT clock_timestamp()::timestamptz(3) AS at`
+    const records=await this.rows(tx,c,{from:date,to:date},true)
+    const open=await tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
+      sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock.at-90*60_000)}}},include:{shift:true}})
+    return {employee,workplace:site ?? null,schedule:schedule ?? null,organisation:{...org,pinLength:5,allowPinEntry:true},
+      date,records,openSession:open?record(open.shift,open,clock.at):null}
   }
   @Interval(300_000)
   async reconcile() {
-    const days=Number(process.env.LOCATION_RETENTION_DAYS ?? 14)
-    if(!Number.isInteger(days) || days<1 || days>365) throw Error('Invalid location retention days')
-    const rows=await this.db.$queryRaw<{id:string}[]>`SELECT ws_job_directory() AS id`
-    for(const {id} of rows) await this.db.$transaction(async tx=>{
-      await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
-      await closeMissing(tx,id)
-      await tx.$executeRaw`UPDATE attendance_attempts SET latitude=NULL,longitude=NULL WHERE organisation_id=${id}::uuid
-        AND latitude IS NOT NULL AND server_received_at<now()-make_interval(days=>${days}::int)`
+    await runExclusiveJob('attendance-reconciliation-and-retention', async () => {
+      const days=Number(process.env.LOCATION_RETENTION_DAYS ?? 14)
+      if(!Number.isInteger(days) || days<1 || days>365) throw Error('Invalid location retention days')
+      const active=await this.db.$queryRaw<{id:string}[]>`SELECT ws_job_directory() AS id`
+      const inactive=await this.db.$queryRaw<{id:string}[]>`SELECT ws_retention_directory() AS id`
+      const organisations=[...new Set([...active,...inactive].map(({id})=>id))]
+      await runTenantJobs('attendance-reconciliation-and-retention', organisations, async id => {
+        await this.db.$transaction(async tx=>{
+          await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
+          await closeMissing(tx,id)
+          const redacted=await tx.$executeRaw`UPDATE attendance_attempts SET latitude=NULL,longitude=NULL WHERE organisation_id=${id}::uuid
+            AND latitude IS NOT NULL AND server_received_at<now()-make_interval(days=>${days}::int)`
+          if (redacted) log.info({ event:'attendance.location_retention_applied', job:'attendance-retention', count:redacted })
+        })
+      })
     })
   }
 }
@@ -74,7 +102,7 @@ class AttendanceController {
   constructor(private tenants:Tenants,private attendance:Attendance,private register:Register) {}
   @Post('attendance/attempts') @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Submit an attendance clock attempt.' , description: 'HTTP 201 means the attempt was durably processed. A business rejection is returned as success:false with a receipt and does not create or change an attendance record.' }) @ApiContractOneOfResponse(201, [AcceptedAttendanceReceiptResponse, RejectedAttendanceReceiptResponse], 'Accepted clock event or persisted business-rejection receipt.')
   submit(@Actor() a:Identity,@Param('org') org:string,@Body() input:AttemptInput) {
-    return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.submit(tx,c,input))
+    return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.submit(tx,c,input,a.sessionId))
   }
   @Get('attendance/attempts/by-request/:id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Retrieve the signed-in employee’s attempt receipt by client request ID.' }) @ApiContractOneOfResponse(200, [AcceptedAttendanceReceiptResponse, RejectedAttendanceReceiptResponse], 'Previously persisted attempt receipt.')
   byRequest(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
@@ -99,16 +127,16 @@ class AttendanceController {
   @Get('attendance-attempts') @ApiOrganisationPath() @ApiRangeQuery() @ApiOperation({ summary: 'List persisted attendance attempts that were rejected or require review.' }) @ApiContractResponse(200, [AttendanceAttemptListItemResponse], 'Unaccepted attempt metadata. Successful verified attempts are omitted.')
   attempts(@Actor() a:Identity,@Param('org') org:string,@Query() q:RangeQuery) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
-      const {gte,lte}=dates(q)
-      const sites=await tx.workplace.findMany({where:await workplaceScope(tx,c),select:{id:true}})
+      const {gte,lt}=await reportPeriod(tx,c,q)
+      const sites=c.role==='SUPERVISOR'?await tx.workplace.findMany({where:{...await workplaceScope(tx,c),id:q.workplaceId},select:{id:true}}):null
       const rows=await tx.attendanceAttempt.findMany({where:{organisationId:c.organisationId,
         employeeId:c.role==='EMPLOYEE'?(await self(tx,c)).id:q.employeeId,
-        workplaceId:c.role==='OWNER'?q.workplaceId:{in:sites.map(w=>w.id)},verificationResult:{not:'ACCEPTED'},
-        serverReceivedAt:{gte,lt:new Date(+lte+86400_000)}},select:{id:true,organisationId:true,employeeId:true,workplaceId:true,
+        workplaceId:sites?{in:sites.map(w=>w.id)}:q.workplaceId,verificationResult:{not:'ACCEPTED'},
+        serverReceivedAt:{gte,lt}},select:{id:true,organisationId:true,employeeId:true,workplaceId:true,
           serverReceivedAt:true,action:true,rejectionReason:true,distanceMetres:true},orderBy:{serverReceivedAt:'desc'}})
       return rows.map(r=>({...r,at:r.serverReceivedAt,action:r.action.toLowerCase(),reason:r.rejectionReason,distanceMeters:r.distanceMetres}))
     })
   }
 }
-@Module({imports:[WorkforceModule,SchedulesModule],controllers:[AttendanceController],providers:[Attendance,Register],exports:[Register]})
+@Module({imports:[WorkforceModule,SchedulesModule],controllers:[AttendanceController,AttendanceSecurityController],providers:[Attendance,Register],exports:[Register]})
 export class AttendanceModule {}

@@ -6,7 +6,7 @@ import { audit, requireRole, Tenants } from '../../database/tenant'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
 import { AttendanceModule, RangeQuery, Register } from '../attendance/attendance.module'
-import { csvCell } from '../reports/reports.module'
+import { attendanceCsv } from '../reports/reports.module'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiRangeQuery, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { ExportCreatedResponse, ExportLinkResponse } from '../../common/api-contract.dto'
@@ -24,8 +24,7 @@ class ExportStorage {
     const data=await this.tenants.run(a.userId,org,async(tx,c)=>{
       requireRole(c,'OWNER')
       const rows=await this.register.rows(tx,c,q)
-      const text=[['Work date','Employee ID','Site ID','Arrival','Elapsed seconds'],
-        ...rows.map(r=>[r.date,r.employeeId,r.workplaceId,r.attendanceStatus,r.grossDurationSeconds])].map(r=>r.map(csvCell).join(',')).join('\r\n')
+      const text=attendanceCsv(rows)
       return {org:c.organisationId,body:Buffer.from(text,'utf8')}
     })
     if(data.body.length>5*1024*1024) throw new ServiceUnavailableException()

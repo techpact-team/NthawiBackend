@@ -7,6 +7,8 @@ import { digest, open, token } from '../../common/secrets'
 import { ConsumeToken, LoginInput, RegisterInput } from './dto'
 import { AuthMail } from './mail'
 import { Tenants } from '../../database/tenant'
+import { sessionLifetimeMs } from './session-cookie'
+import { ApiError } from '../../common/api-error'
 
 export const hashPassword = (value: string) => argon.hash(value, { type: argon.argon2id, memoryCost: 19456, timeCost: 3, parallelism: 1 })
 export const safeUser = { id: true, fullName: true, email: true, phone: true } as const
@@ -38,15 +40,19 @@ export class AuthService {
   }
   async recover(email: string) {
     await this.db.$transaction(async tx => {
-      const user = await tx.user.findUnique({ where: { email } })
-      if (user?.status === 'ACTIVE') await this.issue(tx, user, 'RESET')
+      const [user] = await tx.$queryRaw<{ id: string; email: string }[]>`
+        SELECT id, email FROM users WHERE email=${email} AND status='ACTIVE' FOR UPDATE`
+      if (user) await this.issue(tx, user, 'RESET')
     })
   }
   async consume(input: ConsumeToken, purpose: 'ACTIVATE' | 'RESET') {
+    const key = await this.db.authToken.findUnique({
+      where: { tokenHash: digest(input.token) }, select: { id: true, userId: true, purpose: true, consumedAt: true, expiresAt: true },
+    })
+    if (!key || key.purpose !== purpose || key.consumedAt || key.expiresAt <= new Date()) throw new BadRequestException()
+    // Hash only for a live token, outside the transaction. Recheck eligibility under the user lock.
     const passwordHash = await hashPassword(input.password)
     await this.db.$transaction(async tx => {
-      const key = await tx.authToken.findUnique({ where: { tokenHash: digest(input.token) } })
-      if (!key || key.purpose !== purpose) throw new BadRequestException()
       await tx.$queryRaw`SELECT id FROM users WHERE id=${key.userId}::uuid FOR UPDATE`
       const used = await tx.authToken.updateMany({ where: { id: key.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } })
       if (!used.count) throw new BadRequestException()
@@ -59,18 +65,19 @@ export class AuthService {
     })
   }
 
-  async login(input: LoginInput) {
+  async login(input: LoginInput, audience: 'ordinary' | 'platform' = 'ordinary') {
     const candidate = await this.db.user.findUnique({ where: { email: input.email } })
     const valid = await argon.verify(candidate?.passwordHash ?? await this.dummyHash, input.password)
     if (!valid || candidate?.status !== 'ACTIVE') throw new UnauthorizedException()
     const raw = token()
     const identity = await this.db.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM users WHERE id=${candidate.id}::uuid FOR UPDATE`
-      const user = await tx.user.findUniqueOrThrow({ where: { id: candidate.id }, include: { platformAdmin: true } })
+      const user = await tx.user.findUniqueOrThrow({ where: { id: candidate.id }, include: { platformAdmin: audience === 'platform' } })
       if (user.passwordHash !== candidate.passwordHash || user.status !== 'ACTIVE') throw new UnauthorizedException()
       const admin = user.platformAdmin
-      const mfaVerified = admin?.status === 'ACTIVE'
-      if (admin && mfaVerified) {
+      const mfaVerified = audience === 'platform'
+      if (mfaVerified) {
+        if (admin?.status !== 'ACTIVE' || !user.emailVerifiedAt) throw new UnauthorizedException()
         const otp = new TOTP({ secret: open(admin.encryptedSecret, `mfa:${user.id}`) })
         const time = Date.now()
         const delta = otp.validate({ token: input.otp ?? '', timestamp: time, window: 1 })
@@ -80,27 +87,37 @@ export class AuthService {
         await tx.platformAdmin.updateMany({ where: { id: admin.id }, data: { lastCounter: counter } })
       }
       const session = await tx.session.create({ data: {
-        userId: user.id, tokenHash: digest(raw), expiresAt: new Date(Date.now() + 12 * 3600_000), mfaVerified,
+        userId: user.id, tokenHash: digest(raw), expiresAt: new Date(Date.now() + sessionLifetimeMs), audience, mfaVerified,
       } })
+      if (mfaVerified) await tx.platformAuthAudit.createMany({data:{action:'login',userId:user.id}})
       await tx.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } })
       return { userId: user.id, sessionId: session.id, platformAdmin: mfaVerified }
     })
     return { raw, identity }
   }
-  async authenticate(raw: string): Promise<Identity> {
-    const session = await this.db.session.findUnique({ where: { tokenHash: digest(raw) }, include: { user: { include: { platformAdmin: true } } } })
-    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.status !== 'ACTIVE') throw new UnauthorizedException()
+  async authenticate(raw: string, audience: 'ordinary' | 'platform' = 'ordinary'): Promise<Identity> {
+    const session = await this.db.session.findUnique({
+      where: { tokenHash: digest(raw) },
+      select: { id: true, userId: true, revokedAt: true, expiresAt: true, lastActivityAt: true, mfaVerified: true, audience:true,
+        user: { select: { status: true, platformAdmin: { select: { status: true } } } } },
+    })
+    if (!session || session.audience !== audience || session.revokedAt || session.user.status !== 'ACTIVE') throw new UnauthorizedException()
+    if (session.expiresAt <= new Date()) throw new ApiError('SESSION_EXPIRED')
+    if (audience === 'platform' && (!session.mfaVerified || session.user.platformAdmin?.status !== 'ACTIVE')) throw new UnauthorizedException()
     if (Date.now() - session.lastActivityAt.getTime() > 300_000) {
-      await this.db.session.updateMany({ where: { id: session.id }, data: { lastActivityAt: new Date() } })
+      await this.db.session.updateMany({ where: { id: session.id, lastActivityAt: session.lastActivityAt, revokedAt: null }, data: { lastActivityAt: new Date() } })
     }
-    return { sessionId: session.id, userId: session.userId, platformAdmin: session.mfaVerified && session.user.platformAdmin?.status === 'ACTIVE' }
+    return { sessionId: session.id, userId: session.userId, platformAdmin: audience === 'platform' }
   }
   async describe(identity: Identity) {
     const user = await this.db.user.findUniqueOrThrow({ where: { id: identity.userId }, select: safeUser })
     return { user, platformAdmin: identity.platformAdmin, memberships: await this.tenants.list(identity.userId) }
   }
   async logout(identity: Identity) {
-    await this.db.session.updateMany({ where: { id: identity.sessionId }, data: { revokedAt: new Date() } })
+    await this.db.$transaction(async tx => {
+      await tx.session.updateMany({ where: { id: identity.sessionId }, data: { revokedAt: new Date() } })
+      if (identity.platformAdmin) await tx.platformAuthAudit.createMany({data:{action:'logout',userId:identity.userId}})
+    })
   }
   async deactivate(identity: Identity, password: string) {
     await this.db.$transaction(async tx => {

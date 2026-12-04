@@ -17,6 +17,7 @@ jobs:
     environment: ${{ inputs.environment }}
     steps:
       - name: Deploy approved release over pinned SSH
+        shell: bash
         env:
           API: ${{ inputs.api }}
           REPO: ghcr.io/${{ github.repository }}
@@ -28,10 +29,19 @@ jobs:
           : "${HOST:?Missing production environment secret DEPLOY_HOST}"
           : "${KEY:?Missing production environment secret DEPLOY_KEY}"
           : "${KNOWN_HOSTS:?Missing production environment secret DEPLOY_KNOWN_HOSTS}"
+          [[ ! "$HOST" =~ [[:space:]] ]]
           [[ "$API" == "${REPO,,}-api@sha256:"* ]]
-          [[ "${API##*:}" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$API" =~ ^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$ ]]
           umask 077
           mkdir -p ~/.ssh
-          printf '%s\n' "$KEY" > ~/.ssh/deploy
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/deploy "$HOST" "/opt/nthawi/infrastructure/scripts/release.sh $API"
+          printf '%s\n' "${KEY//$'\r'/}" > ~/.ssh/deploy
+          printf '%s\n' "${KNOWN_HOSTS//$'\r'/}" > ~/.ssh/known_hosts
+          ssh -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=30 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=20 \
+            -i ~/.ssh/deploy "$HOST" \
+            "if [ \"\$(id -u)\" -eq 0 ]; then /opt/nthawi/infrastructure/scripts/release.sh '${API}'; else sudo -n /opt/nthawi/infrastructure/scripts/release.sh '${API}'; fi"
