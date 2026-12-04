@@ -6,7 +6,18 @@ const errors = {
   ATTENDANCE_VERIFICATION_FAILED: [403, 'Personal attendance verification failed.'],
   CREDENTIAL_PENDING: [403, 'Your attendance credential is awaiting employer approval.'],
   CREDENTIAL_REVOKED: [403, 'Your attendance credential has been revoked.'],
+  INVALID_REGISTRATION_CODE: [403, 'The registration code is invalid or no longer available.'],
+  INVALID_REGISTRATION_RESPONSE: [403, 'Registration verification failed. Obtain a new supervised code.'],
+  REGISTRATION_CHALLENGE_INVALID: [403, 'The registration challenge has expired or is no longer available.'],
+  SUPERVISED_REGISTRATION_REQUIRED: [409, 'A new supervised registration is required.'],
+  REPLACEMENT_REQUEST_REQUIRED: [409, 'The employee must request replacement first.'],
+  BACKUP_ELIGIBLE_CREDENTIAL: [409, 'This credential cannot satisfy the non-backup policy.'],
+  CREDENTIAL_STATE_CONFLICT: [409, 'This credential cannot be reviewed in its current state.'],
+  WORKPLACE_VERIFICATION_FAILED: [403, 'Workplace QR or PIN verification failed.'],
+  STALE_LOCATION: [400, 'Capture a fresh location.'],
+  RATE_LIMITED: [429, 'Too many attempts. Try again later.'],
 } as const
+export const securityErrorCodes=Object.keys(errors)
 
 export class ApiError extends HttpException {
   constructor(readonly code: keyof typeof errors) {

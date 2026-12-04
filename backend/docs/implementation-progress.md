@@ -174,3 +174,26 @@ The structured-log probe confirmed a credential-redaction defect; the logger rul
 - The backend cannot validate browser/WebAuthn client behaviour or actual authenticator secure-context handling; real-device and browser compatibility testing remains a frontend/device task.
 - Rotating workplace QR codes were evaluated but not implemented: they would shorten a copied code's lifetime without proving identity. Static QR/PIN compatibility is preserved.
 - Kiosk Mode is not implemented. `ADMIN_ORIGIN` must remain empty until the dedicated admin frontend is deployed; no DNS or Caddy admin host was activated.
+
+## Phase 37 — supervised attendance device registration
+
+**Release candidate:** `release/phase37-backend`, based on `v0.2.0-rc.1`. See the [endpoint inventory, error codes and rollout rules](api-contract.md#personal-attendance-credentials) and [browser ceremony instructions](frontend-integration.md#personal-attendance-credentials).
+
+Phase 36 already provided cryptographic verification, independent owner approval, atomic key replacement, a partial unique index for approved keys, QR/PIN and PostGIS checks, replay protection, receipt recovery and reviewed corrections. Employees could initiate enrolment without supervision; challenge issuance did not establish the intended workplace or bind the captured GPS payload. New organisations defaulted to optional verification, and credential rows lacked approval and revocation provenance.
+
+Phase 37 requires an employer identity confirmation, single-use registration code and recent login before enrolment. Clock challenges bind all material attendance inputs. Owners can explicitly delegate credential review to workplace-scoped supervisors. Replacement requires a request, a new supervised ceremony and independent approval. Audit events and owner notifications support investigation. The existing correction, reporting, CSV and original-event paths remain in use.
+
+**Migrations:** `202612040002_supervised_registration` adds RLS-protected hashed registrations with tenant-composite foreign keys, employer delegation, a replacement request timestamp, credential lifecycle metadata and challenge binding. Only the default for new organisations changes. `202612040003_credential_access_audit` adds a session-checked, insert-only database function so denied access can be recorded in the target tenant without exposing its records. The 11 earlier migrations and the approved-key index are retained.
+
+**Contract:** 84 operations. SHA-256 for `docs/openapi.v1.json`: `ad6ea1258ddcacbc313e9a2179fc5750e36fd926a1505b609fa4a105b08c49d7`; for `src/generated/api-types.ts`: `8720b3a99972b5f02e6c765c0ace224338bf53718bf0fb4de2e8228da7e0966e`.
+
+**Physical-device acceptance still required:** use the staging HTTPS origin with the matching frontend. On iOS/Safari and Android/Chrome, run supervised enrolment, approval, QR check-in, PIN check-out, cancellation of the local verification prompt and receipt recovery after a dropped response. Try the employee password on a second device without the credential. Test a synchronised passkey in both policies and a non-backup authenticator in strict mode; replace it and verify the prior key fails. Check reported GPS accuracy inside and near the actual workplace boundary.
+
+Verification is local to the authenticator and may use its unlock PIN. The API receives no biometric sample or private key. WebAuthn with `attestation: none` does not establish a hardware identity or prove who holds the phone. An approved synchronisable key may work on another device; strict mode relies on the verified non-backup flag, not proof of physical phone ownership. A sole owner who is also an employee needs an independent authorised reviewer.
+
+### Automated verification performed
+
+- `pnpm --dir backend lint`, `typecheck`, `build`, `test` (9 suites / 51 tests), `contract:check` (6 checks / 84 operations) and `test:integration` (14 suites / 21 tests) passed against an isolated `nthawi37_test` PostGIS database with locally issued credentials.
+- All 13 migrations were applied in order. `backend/test/phase37-upgrade.sh` replayed the 11 Phase 36 migrations, inserted a representative `optional` tenant and approved backup-eligible credential, then verified that policy, key material and status are unchanged while a new organisation gets `required` and cannot read another workspace.
+- Production API and backup images built; the API container passed liveness, readiness, plans, unauthenticated access, origin, admin-origin, MFA and Swagger smoke checks. Restic repository check passed and the local backup/recovery drill fingerprint comparison passed after correcting the host-side health probe to use TCP. ShellCheck passed for all tracked shell scripts plus the new upgrade test.
+- No production data, DNS, Hostinger staging or `v0.2.0-rc.1` was modified. This backend is prepared, not published as `v0.2.0-rc.2` and not deployed.

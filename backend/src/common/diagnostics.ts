@@ -12,6 +12,7 @@ export const logRedactionPaths = [
   'qrTokenDigest', '*.qrTokenDigest', 'qr_token_digest', '*.qr_token_digest',
   'qrTokenCiphertext', '*.qrTokenCiphertext', 'qr_token_ciphertext', '*.qr_token_ciphertext',
   'credential', '*.credential', 'body.credential', 'req.body.credential',
+  'registrationCode', '*.registrationCode', 'req.body.registrationCode',
   'credentials', '*.credentials', 'body.credentials', 'req.body.credentials',
   'location', '*.location', 'body.location', 'req.body.location',
   'latitude', '*.latitude', 'longitude', '*.longitude', 'coordinates', '*.coordinates',

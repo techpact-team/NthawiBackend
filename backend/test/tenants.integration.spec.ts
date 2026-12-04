@@ -17,14 +17,17 @@ it('isolates two workspaces on one reused connection, including rollback and uns
     expect(await tenants.list(fixtures[0].id)).toMatchObject([{ organisationId:a.id }])
     await expect(tenants.run(fixtures[0].id, b.slug, tx => tx.auditLog.findMany())).rejects.toBeInstanceOf(ForbiddenException)
     const read = (user: string, id: string) => tenants.run(user,id,tx => tx.auditLog.findMany())
-    expect(await read(fixtures[0].id,a.id)).toMatchObject([{ organisationId:a.id }])
-    expect(await read(fixtures[1].id,b.id)).toMatchObject([{ organisationId:b.id }])
+    for (const [actor,org] of [[fixtures[0],a],[fixtures[1],b]] as const) {
+      const rows=await read(actor.id,org.id)
+      expect(rows.map(r=>r.organisationId)).toEqual([org.id,org.id])
+      expect(rows.map(r=>r.action).sort()).toEqual(['attendance.security.required','organisation.created'])
+    }
     const rollback = tenants.run(fixtures[0].id, a.id, async tx => {
       await tx.auditLog.create({ data: { organisationId:a.id, action:'rolled-back', resourceId:a.id } })
       await tx.auditLog.create({ data: { organisationId:b.id, action:'denied', resourceId:b.id } })
     })
     await expect(rollback).rejects.toThrow()
-    expect(await read(fixtures[0].id,a.id)).toHaveLength(1)
+    expect(await read(fixtures[0].id,a.id)).toHaveLength(2)
     expect(await db.auditLog.count()).toBe(0)
     expect(await db.membership.count()).toBe(0)
     expect(await db.organisation.count()).toBe(0)

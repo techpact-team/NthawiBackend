@@ -1,8 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Employee, Prisma, Workplace, PlannedShift } from '@prisma/client'
-import { randomUUID, createHmac } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { audit, Tx, Workspace } from '../../database/tenant'
-import { secretKey } from '../../common/secrets'
+import { requestFingerprint } from './attendance-payload'
 import { freshCapture, validWorkplaceBoundary } from '../../common/location'
 import { generateShifts } from '../schedules/shifts'
 import { credentialRejection, credentialWorkplace } from './credentials'
@@ -61,9 +61,7 @@ export class Attendance {
     if (!employee) throw new ForbiddenException()
     const emp = employee.id
     const proof=input.assertion
-    const fingerprint=createHmac('sha256',secretKey()).update(JSON.stringify([action,method,credential.token,credential.pin,credential.workplaceId,
-      location.latitude,location.longitude,location.accuracyMetres,new Date(location.capturedAt).toISOString(),
-      ...(proof?[[proof.id,proof.clientDataJSON,proof.authenticatorData,proof.signature,proof.userHandle]]:[])])).digest('hex')
+    const fingerprint=requestFingerprint(input)
     const previous=await tx.attendanceAttempt.findUnique({where:{organisationId_employeeId_clientRequestId:{organisationId:org,employeeId:emp,clientRequestId}},
       select:{requestFingerprint:true,receipt:true}})
     if(previous) {
@@ -108,8 +106,17 @@ export class Attendance {
     credentialAudit.version=active.credentialVersion
     const rejectedCredential=await credentialRejection(tx,org,emp,credential,active,at)
     if(rejectedCredential) return reject(rejectedCredential)
-    const personal=await verifyAttendance(tx,c,emp,sessionId,input,proof,employee.policy)
-    if(personal.error) return reject(personal.error,'REJECTED',personal.detail)
+    const personal=await verifyAttendance(tx,c,emp,sessionId,input,proof,employee.policy,site.id)
+    if(personal.error) {
+      const receipt=await reject(personal.error,'REJECTED',personal.detail)
+      await audit(tx,c,`credential.clock_denied.${personal.detail ?? personal.error}`,attemptId)
+      const count=await tx.attendanceAttempt.count({where:{organisationId:org,employeeId:emp,rejectionReason:personal.error,
+        serverReceivedAt:{gte:new Date(at.toISOString().slice(0,10)+'T00:00:00Z')}}})
+      if (count===(personal.error==='credential_revoked'?1:3)) {
+        await tx.outboxEvent.create({data:{organisationId:org,kind:'credential.attendance_review_requested',resourceId:attemptId}})
+      }
+      return receipt
+    }
     personalCredential.id=personal.id
     await generateShifts(tx,org,emp)
     await closeMissing(tx,org,emp)

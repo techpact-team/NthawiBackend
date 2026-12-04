@@ -15,9 +15,7 @@ class Location extends Coordinates {
   @ApiProperty({minimum:0,maximum:10000}) @IsNumber() @Min(0) @Max(10000) accuracyMetres!:number
   @ApiProperty({format:'date-time',description:'Selected device reading with an explicit timezone. At most 120 seconds old or 30 seconds ahead of server time.'}) @CaptureTimestamp() capturedAt!:string
 }
-export class AttemptInput {
-  @ApiPropertyOptional({type:AssertionInput,description:'Fresh personal WebAuthn assertion when attendance security is enforced.'})
-  @ValidateIf(o=>o.assertion!==undefined) @IsObject() @ValidateNested() @Type(()=>AssertionInput) assertion?:AssertionInput
+export class AssertionRequest {
   @ApiProperty({format:'uuid'}) @IsUUID() clientRequestId!:string
   @ApiProperty({enum:['CHECK_IN','CHECK_OUT']}) @IsIn(['CHECK_IN','CHECK_OUT']) action!:'CHECK_IN'|'CHECK_OUT'
   @ApiProperty({ oneOf: [
@@ -25,4 +23,8 @@ export class AttemptInput {
     { type: 'object', required: ['method', 'workplaceId', 'pin'], properties: { method: { type: 'string', enum: ['PIN'] }, workplaceId: { type: 'string', format: 'uuid' }, pin: { type: 'string', pattern: '^\\d{5}$' } }, additionalProperties: false },
   ], description: 'QR mode requires method and token. PIN mode requires method, workplaceId and a five-digit pin.' }) @IsObject() @ValidateNested() @Type(()=>Credential) credential!:Credential
   @ApiProperty({type:Location,description:'One selected position estimate; do not send a list of readings.'}) @IsObject() @ValidateNested() @Type(()=>Location) location!:Location
+}
+export class AttemptInput extends AssertionRequest {
+  @ApiPropertyOptional({type:AssertionInput,description:'Fresh personal WebAuthn assertion when attendance security is enforced.'})
+  @ValidateIf(o=>o.assertion!==undefined) @IsObject() @ValidateNested() @Type(()=>AssertionInput) assertion?:AssertionInput
 }

@@ -324,6 +324,9 @@ jobs:
       - name: Apply database migrations
         run: pnpm --filter @nthawi/api migrate
 
+      - name: Verify existing Phase 36 data upgrades
+        run: bash backend/test/phase37-upgrade.sh "$(docker compose -p nthawi-ci -f backend/compose.yml ps -q db)"
+
       - name: Lint
         run: pnpm lint
 
@@ -494,7 +497,7 @@ jobs:
 
           ready=false
           for _ in $(seq 1 30); do
-            if docker exec "$restore_name" pg_isready -U postgres -d nthawi_bootstrap_test >/dev/null 2>&1; then
+            if docker exec "$restore_name" pg_isready -h 127.0.0.1 -U postgres -d nthawi_bootstrap_test >/dev/null 2>&1; then
               ready=true
               break
             fi

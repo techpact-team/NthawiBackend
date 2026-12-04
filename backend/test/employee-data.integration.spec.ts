@@ -74,7 +74,7 @@ it('serves employee context and history from the same scoped records used by rep
       notifyMissedCheckouts:null,notifyCorrectionRequests:null,dailySummaryEmail:null})
     const context = await request(app.getHttpServer()).get(`${root}/attendance/me/today`).set(employeeHeaders).expect(200)
     expect(context.body).toMatchObject({employee:{id:employee1.id},workplace:{id:site.id},schedule:{id:schedule.id},
-      organisation:{attendanceSecurity:'optional'},date:dates[0].today.toISOString().slice(0,10)})
+      organisation:{attendanceSecurity:'required'},date:dates[0].today.toISOString().slice(0,10)})
     expect(context.body).toHaveProperty('records')
     expect(context.body).toHaveProperty('openSession')
     expect(context.body.records.every((row:{employeeId:string})=>row.employeeId===employee1.id)).toBe(true)

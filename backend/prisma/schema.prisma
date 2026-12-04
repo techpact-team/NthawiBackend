@@ -99,7 +99,7 @@ model Organisation {
   contactEmail String @map("contact_email")
   contactPhone String? @map("contact_phone")
   timezone String @default("Africa/Blantyre")
-  attendanceSecurity String @default("optional") @map("attendance_security")
+  attendanceSecurity String @default("required") @map("attendance_security")
   currency String @default("MWK")
   logoKey String? @map("logo_key")
   status String @default("ACTIVE")
@@ -122,6 +122,7 @@ model Membership {
   userId String @map("user_id") @db.Uuid
   user User @relation(fields:[userId],references:[id],onDelete:Restrict)
   role String
+  manageAttendanceCredentials Boolean @default(false) @map("manage_attendance_credentials")
   status String @default("ACTIVE")
   joinedAt DateTime @default(now()) @map("joined_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
@@ -186,6 +187,7 @@ model Employee {
   membershipId String? @map("membership_id") @db.Uuid
   membership Membership? @relation(fields:[organisationId,membershipId],references:[organisationId,id],onDelete:Restrict)
   employeeCode String @map("employee_number")
+  replacementRequestedAt DateTime? @map("replacement_requested_at") @db.Timestamptz(3)
   fullName String @map("full_name")
   email String
   phone String?
@@ -396,6 +398,12 @@ model PersonalCredential {
   backupEligible Boolean @map("backup_eligible")
   backedUp Boolean @map("backed_up")
   status String @default("pending")
+  registrationId String? @unique @map("registration_id") @db.Uuid
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(3)
+  approvedBy String? @map("approved_by") @db.Uuid
+  lastVerifiedAt DateTime? @map("last_verified_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revocationReason String? @map("revocation_reason")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@unique([organisationId,employeeId,id])
   @@map("personal_credentials")
@@ -408,9 +416,24 @@ model AttendanceChallenge {
   sessionId String @map("session_id") @db.Uuid
   clientRequestId String? @map("client_request_id") @db.Uuid
   challenge String
+  binding String?
   expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
   @@id([organisationId,employeeId,action])
   @@map("attendance_challenges")
+}
+
+model DeviceRegistration {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  issuedBy String @map("issued_by") @db.Uuid
+  codeHash String? @map("code_hash")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(3)
+  @@unique([organisationId,employeeId,id])
+  @@map("device_registrations")
 }
 model AttendanceSession {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

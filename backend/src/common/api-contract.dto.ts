@@ -1,7 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { securityErrorCodes } from './api-error'
 
 export class ApiErrorDetailResponse {
-  @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'SESSION_EXPIRED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'RATE_LIMITED', 'UNAVAILABLE', 'REQUEST_TIMEOUT','SERVER_ERROR','RECENT_LOGIN_REQUIRED','ATTENDANCE_VERIFICATION_FAILED','CREDENTIAL_PENDING','CREDENTIAL_REVOKED'] })
+  @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'UNAVAILABLE', 'REQUEST_TIMEOUT','SERVER_ERROR',...securityErrorCodes] })
   code!: string
   @ApiProperty({ example: 'Check the supplied information.' }) message!: string
 }
@@ -26,6 +27,7 @@ export class SafeUserResponse {
 }
 
 export class MembershipResponse {
+  @ApiProperty({description:'Explicit supervisor delegation, effective only within assigned workplaces. Owners have independent authority.'}) manageAttendanceCredentials!:boolean
   @ApiProperty({ format: 'uuid' }) organisationId!: string
   @ApiProperty() organisationSlug!: string
   @ApiProperty() organisationName!: string
@@ -121,6 +123,7 @@ export class WorkplaceResponse {
 }
 
 export class EmployeeResponse {
+  @ApiProperty({type:String,format:'date-time',nullable:true}) replacementRequestedAt!:Date|null
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty({ format: 'uuid' }) organisationId!: string
   @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) membershipId!: string | null
@@ -221,8 +224,8 @@ export class AttendanceRejectionErrorResponse {
   @ApiProperty({ enum: ['attendance_verification_failed','credential_pending','credential_revoked','invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin', 'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy', 'invalid_workplace_configuration', 'duplicate_check_in'] })
   code!: string
   @ApiPropertyOptional({description:'Safe explanation; absent on historical receipts.'}) message?:string
-  @ApiPropertyOptional({ enum: ['uncertainty_over_limit','boundary_overlap','assertion_required','session_missing','challenge_missing_or_expired',
-    'credential_not_found','credential_policy_mismatch','user_handle_mismatch','invalid_assertion'],
+  @ApiPropertyOptional({ enum: ['uncertainty_over_limit','boundary_overlap','assertion_required','session_missing','challenge_missing_or_expired','challenge_payload_mismatch',
+    'credential_not_found','no_approved_credential','credential_policy_mismatch','user_handle_mismatch','invalid_assertion'],
     description: 'Safe reason detail for low_accuracy or personal credential verification; absent on older receipts.' }) detail?: string
   @ApiProperty() canRetry!: boolean
   @ApiProperty() canRequestCorrection!: boolean

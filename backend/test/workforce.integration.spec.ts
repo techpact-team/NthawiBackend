@@ -29,6 +29,8 @@ describe('workforce', () => {
       status:'ACTIVE',passwordHash:'disabled-test-login'}})
     const org=await tenants.create(user.id,'Guard checks')
     const run=<T>(work:(tx:Tx,c:Workspace)=>Promise<T>)=>tenants.run(user.id,org.id,work)
+    // Exercise the existing optional-policy enrolment window independently of WebAuthn.
+    await run(tx=>tx.organisation.update({where:{id:org.id},data:{attendanceSecurity:'optional'}}))
     const site=await run((tx,c)=>sites.save(tx,c,{name:'Depot',address:'Test',latitude:2,longitude:3,locationSource:'MANUAL_MAP'}))
     const qr={method:'QR' as const,token:site.credentials!.qrToken}
     const submit=(credential:AttemptInput['credential'])=>run((tx,c)=>attendance.submit(tx,c,{
@@ -62,6 +64,7 @@ describe('workforce', () => {
     const owner=await createUser(), person=await createUser()
     const a=await tenants.create(owner.id,'A'), b=await tenants.create(person.id,'B')
     const run=<T>(work:(tx:Tx,c:Workspace)=>Promise<T>)=>tenants.run(owner.id,a.id,work)
+    await run(tx=>tx.organisation.update({where:{id:a.id},data:{attendanceSecurity:'optional'}}))
     const originalSite={name:'Front',address:'Test',latitude:-13.95,longitude:179.99985,locationSource:'MANUAL_MAP' as const}
     const w=await run((tx,c)=>sites.save(tx,c,originalSite))
     expect(w.credentials).toMatchObject({pin:expect.stringMatching(/^\d{5}$/)})

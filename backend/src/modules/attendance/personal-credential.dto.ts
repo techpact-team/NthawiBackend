@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
-import { IsIn, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator'
+import { Equals, IsBoolean, IsIn, Matches, MaxLength, ValidateIf } from 'class-validator'
 
 const base64url=/^[A-Za-z0-9_-]+$/
 export class CredentialResponseInput {
@@ -14,9 +14,18 @@ export class AssertionInput extends CredentialResponseInput {
   @ApiProperty() @Matches(base64url) @MaxLength(2048) signature!:string
   @ApiPropertyOptional() @ValidateIf(o=>o.userHandle!==undefined) @Matches(base64url) @MaxLength(86) userHandle?:string
 }
-export class AssertionRequest {
-  @ApiProperty({enum:['CHECK_IN','CHECK_OUT']}) @IsIn(['CHECK_IN','CHECK_OUT']) action!:'CHECK_IN'|'CHECK_OUT'
-  @ApiProperty({format:'uuid'}) @IsUUID() clientRequestId!:string
+export class SupervisionConfirmation {
+  @ApiProperty({type:'boolean',enum:[true],description:'Employer has physically verified the named employee.'})
+  @Equals(true) identityVerified!:boolean
+}
+export class RegistrationCodeInput {
+  @ApiProperty({pattern:'^[A-Za-z0-9_-]{22}$'}) @Matches(/^[A-Za-z0-9_-]{22}$/) registrationCode!:string
+}
+export class RegistrationCodeResponse extends RegistrationCodeInput {
+  @ApiProperty({format:'date-time'}) expiresAt!:Date
+}
+export class ManagerPermission {
+  @ApiProperty() @IsBoolean() manageAttendanceCredentials!:boolean
 }
 export const securityModes=['optional','required','required_non_backup']
 export class SecurityPolicy {
@@ -24,6 +33,8 @@ export class SecurityPolicy {
 }
 export class CredentialDecision {
   @ApiProperty({enum:['approve','reject','revoke']}) @IsIn(['approve','reject','revoke']) decision!:'approve'|'reject'|'revoke'
+  @ApiPropertyOptional({description:'Required for revocation.',enum:['lost','damaged','compromised','employer_decision']})
+  @ValidateIf(o=>o.decision==='revoke' || o.reason!==undefined) @IsIn(['lost','damaged','compromised','employer_decision']) reason?:string
 }
 export class PersonalCredentialStatus {
   @ApiProperty({format:'uuid'}) id!:string
@@ -32,6 +43,11 @@ export class PersonalCredentialStatus {
   @ApiProperty() backupEligible!:boolean
   @ApiProperty() backedUp!:boolean
   @ApiProperty({format:'date-time'}) createdAt!:Date
+  @ApiProperty({type:String,format:'date-time',nullable:true}) approvedAt!:Date|null
+  @ApiProperty({type:String,format:'uuid',nullable:true}) approvedBy!:string|null
+  @ApiProperty({type:String,format:'date-time',nullable:true}) lastVerifiedAt!:Date|null
+  @ApiProperty({type:String,format:'date-time',nullable:true}) revokedAt!:Date|null
+  @ApiProperty({type:String,nullable:true}) revocationReason!:string|null
 }
 class CredentialDescriptor {
   @ApiProperty({enum:['public-key']}) type!:string
@@ -52,5 +68,6 @@ export class RegistrationOptions {
   @ApiProperty({type:'array',items:{type:'object',required:['type','alg'],properties:{type:{type:'string'},alg:{type:'integer'}}}}) pubKeyCredParams!:object[]
   @ApiProperty({enum:['none']}) attestation!:string
   @ApiProperty({type:'object',required:['userVerification'],properties:{userVerification:{type:'string',enum:['required']}}}) authenticatorSelection!:object
+  @ApiProperty({type:'array',items:{type:'string',enum:['client-device']},description:'Prefer the platform authenticator when supported.'}) hints!:string[]
   @ApiProperty({type:[CredentialDescriptor]}) excludeCredentials!:CredentialDescriptor[]
 }

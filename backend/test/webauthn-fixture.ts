@@ -26,10 +26,10 @@ export function registration(challenge:string,origin:string,rpId:string,backupEl
   const input:RegistrationInput={id:credentialId,clientDataJSON:clientData('webauthn.create',challenge,origin),attestationObject}
   return {input,authenticator:{privateKey:pair.privateKey,credentialId,counter:0,backupEligible} as SyntheticAuthenticator}
 }
-export function assertion(authenticator:SyntheticAuthenticator,challenge:string,origin:string,rpId:string,counter=authenticator.counter+1,userHandle?:string) {
+export function assertion(authenticator:SyntheticAuthenticator,challenge:string,origin:string,rpId:string,counter=authenticator.counter+1,userHandle?:string,userVerified=true) {
   const authData=Buffer.concat([
     createHash('sha256').update(rpId).digest(),
-    Buffer.from([0x05|(authenticator.backupEligible?0x08|0x10:0),(counter>>>24)&255,(counter>>>16)&255,(counter>>>8)&255,counter&255]),
+    Buffer.from([0x01|(userVerified?4:0)|(authenticator.backupEligible?0x08|0x10:0),(counter>>>24)&255,(counter>>>16)&255,(counter>>>8)&255,counter&255]),
   ])
   const clientDataJSON=clientData('webauthn.get',challenge,origin)
   const hash=createHash('sha256').update(isoBase64URL.toBuffer(clientDataJSON)).digest()

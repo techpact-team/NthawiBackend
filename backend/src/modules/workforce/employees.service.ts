@@ -40,7 +40,8 @@ export class Employees {
       const old = await tx.employee.findFirstOrThrow({where:{organisationId:c.organisationId,id}})
       if (old.membershipId && old.email!==data.email) throw new ConflictException()
       e=await tx.employee.update({where:{id},data})
-      if (e.membershipId) await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},data:{role:e.role.toUpperCase()}})
+      if (e.membershipId) await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},
+        data:{role:e.role.toUpperCase(),...(e.role!=='supervisor' && {manageAttendanceCredentials:false})}})
     } else {
       await allowance(tx,c,'employee')
       e=await tx.employee.create({data:{...data,organisationId:c.organisationId,employmentStartDate:await localDate(tx,c)}})
@@ -74,7 +75,8 @@ export class Employees {
       const status=active ? (e.membershipId?'active':'invited') : 'deactivated'
       await tx.employee.update({where:{id},data:{status}})
       if (e.membershipId) {
-        const changed=await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},data:{status:active?'ACTIVE':'INACTIVE'}})
+        const changed=await tx.membership.updateMany({where:{id:e.membershipId,organisationId:c.organisationId,role:{not:'OWNER'}},data:{
+          status:active?'ACTIVE':'INACTIVE',...(!active && {manageAttendanceCredentials:false})}})
         if (!changed.count) throw new ForbiddenException()
       }
       await tx.invitation.updateMany({where:{organisationId:c.organisationId,employeeId:id,revokedAt:null,acceptedAt:null},data:{revokedAt:new Date()}})
