@@ -193,6 +193,9 @@ export interface components {
     "status"?: "active" | "inactive";
   };
     "EmployeeResponse": {
+    "approvedAttendanceDeviceId": string | null;
+    "attendanceRegistrationState": "not_registered" | "pending_registration" | "pending_approval" | "registered_and_approved" | "revoked" | "replacement_required";
+    "attendanceReady": boolean;
     "replacementRequestedAt": string | null;
     "id": string;
     "organisationId": string;
@@ -232,6 +235,9 @@ export interface components {
     "token": string;
   };
     "InvitationPreviewResponse": {
+    "organisationId": string;
+    "attendanceSecurity": "optional" | "required" | "required_non_backup";
+    "attendanceSetupPending": boolean;
     "email": string;
     "fullName": string;
     "organisationName": string;
@@ -395,6 +401,8 @@ export interface components {
   };
     "PersonalCredentialStatus": {
     "id": string;
+    "organisationId": string;
+    "attendanceDeviceId": string;
     "employeeId": string;
     "status": "pending" | "approved" | "rejected" | "revoked";
     "backupEligible": boolean;
@@ -408,6 +416,7 @@ export interface components {
   };
     "SupervisionConfirmation": {
     "identityVerified": true;
+    "replaceExisting"?: boolean;
   };
     "RegistrationCodeResponse": {
     "registrationCode": string;

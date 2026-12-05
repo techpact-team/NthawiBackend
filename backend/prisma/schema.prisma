@@ -390,6 +390,7 @@ model AttendanceAttempt {
 
 model PersonalCredential {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  attendanceDeviceId String @unique @default(dbgenerated("('NTW-' || upper(gen_random_uuid()::text))")) @map("attendance_device_id")
   organisationId String @map("organisation_id") @db.Uuid
   employeeId String @map("employee_id") @db.Uuid
   credentialId String @unique @map("credential_id")

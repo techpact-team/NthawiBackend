@@ -12,19 +12,20 @@ export function registration(challenge:string,origin:string,rpId:string,backupEl
   const pair=generateKeyPairSync('ec',{namedCurve:'prime256v1'})
   const jwk=pair.publicKey.export({format:'jwk'}) as {x:string;y:string}
   const cose=new Map<number|string,unknown>([[1,2],[3,-7],[-1,1],[-2,isoBase64URL.toBuffer(jwk.x)],[-3,isoBase64URL.toBuffer(jwk.y)]])
+  const publicKey=Buffer.from(isoCBOR.encode(cose as Parameters<typeof isoCBOR.encode>[0]))
   const credentialId=toBase64Url(Buffer.from(`fixture-key-${Date.now()}-${Math.random()}`))
   const idBytes=isoBase64URL.toBuffer(credentialId)
   const flags=0x01|0x04|0x40|(backupEligible?0x08|0x10:0)
   const authData=Buffer.concat([
     createHash('sha256').update(rpId).digest(),Buffer.from([flags,0,0,0,0]),Buffer.alloc(16),
     Buffer.from([idBytes.length>>8,idBytes.length&255]),Buffer.from(idBytes),
-    Buffer.from(isoCBOR.encode(cose as Parameters<typeof isoCBOR.encode>[0])),
+    publicKey,
   ])
   const attestationObject=toBase64Url(Buffer.from(isoCBOR.encode(new Map<string,unknown>([
     ['fmt','none'],['attStmt',new Map()],['authData',authData],
   ]) as Parameters<typeof isoCBOR.encode>[0])))
   const input:RegistrationInput={id:credentialId,clientDataJSON:clientData('webauthn.create',challenge,origin),attestationObject}
-  return {input,authenticator:{privateKey:pair.privateKey,credentialId,counter:0,backupEligible} as SyntheticAuthenticator}
+  return {input,publicKey,authenticator:{privateKey:pair.privateKey,credentialId,counter:0,backupEligible} as SyntheticAuthenticator}
 }
 export function assertion(authenticator:SyntheticAuthenticator,challenge:string,origin:string,rpId:string,counter=authenticator.counter+1,userHandle?:string,userVerified=true) {
   const authData=Buffer.concat([

@@ -50,7 +50,7 @@ class EmployeeController {
     if (!e) throw new NotFoundException()
     return e
   }
-  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create an invited employee (owner only).' }) @ApiContractResponse(201, EmployeeResponse, 'Created employee and current assignments.')
+  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create an invited employee (owner only).' }) @ApiContractResponse(201, EmployeeResponse, 'Saved employee, assignments and attendance readiness. To start device setup during onboarding, issue a supervised code using the returned employee id. Creation and invitation do not depend on device setup succeeding.')
   create(@Actor() a:Identity,@Param('org') org:string,@Body() input:EmployeeInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.employees.save(tx,c,input))
   }

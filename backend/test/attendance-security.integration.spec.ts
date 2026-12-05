@@ -5,9 +5,7 @@ import { createApp } from '../src/http'
 import { Database } from '../src/database/database.module'
 import { Tenants, Tx, Workspace } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
-import { Employees } from '../src/modules/workforce/employees.service'
 import { Workplaces } from '../src/modules/workforce/workplaces.service'
-import { Invitations } from '../src/modules/workforce/invitations.service'
 import { Schedules } from '../src/modules/schedules/schedules.module'
 import { generateShifts } from '../src/modules/schedules/shifts'
 import { assertion, registration } from './webauthn-fixture'
@@ -26,7 +24,7 @@ describe('attendance personal credential policy', () => {
   afterAll(async()=>{await app?.close()})
 
   it('requires an approved WebAuthn credential, consumes challenges once and recovers with employer review', async()=>{
-    const db=app.get(Database),tenants=app.get(Tenants),staff=app.get(Employees),sites=app.get(Workplaces)
+    const db=app.get(Database),tenants=app.get(Tenants),sites=app.get(Workplaces)
     const password=randomUUID(),hash=await hashPassword(password)
     const create=()=>db.user.create({data:{email:`${randomUUID()}@test.invalid`,fullName:'Credential test',status:'ACTIVE',passwordHash:hash,emailVerifiedAt:new Date()}})
     const owner=await create(),worker=await create(),intruder=await create()
@@ -36,11 +34,6 @@ describe('attendance personal credential policy', () => {
     const site=await run((tx,c)=>sites.save(tx,c,{name:'Secure site',address:'Test',latitude:-13.95,longitude:33.78,locationSource:'MANUAL_MAP'}))
     const schedule=await run((tx,c)=>app.get(Schedules).save(tx,c,{name:'Secure hours',days:[0,1,2,3,4,5,6],
       startTime:'08:00',endTime:'17:00',graceMinutes:10,breakMinutes:30}))
-    const employee=await run((tx,c)=>staff.save(tx,c,{email:worker.email,fullName:worker.fullName,employeeCode:randomUUID(),
-      position:'Guard',role:'employee',workplaceId:site.id,scheduleId:schedule.id}))
-    const invitation=await run((tx,c)=>staff.invite(tx,c,employee.id,true))
-    await app.get(Invitations).redeem(new URL(invitation!.activationLink).searchParams.get('token')!,password)
-
     const login=async(email:string)=>{
       const response=await request(app.getHttpServer()).post('/api/v1/auth/login').set(headers()).send({email,password}).expect(200)
       expect(response.body.platformAdmin).toBe(false)
@@ -51,6 +44,24 @@ describe('attendance personal credential policy', () => {
     const get=(path:string,cookie:string)=>request(app.getHttpServer()).get(`${root}${path}`).set('Cookie',cookie)
     const post=(path:string,cookie:string,body:object)=>request(app.getHttpServer()).post(`${root}${path}`).set(headers()).set('Cookie',cookie).send(body)
     const put=(path:string,cookie:string,body:object)=>request(app.getHttpServer()).put(`${root}${path}`).set(headers()).set('Cookie',cookie).send(body)
+    const employee=(await post('/employees',ownerCookie,{email:worker.email,fullName:worker.fullName,employeeCode:'Guard-1',
+      position:'Guard',role:'employee',workplaceId:site.id,scheduleId:schedule.id}).expect(201)).body
+    expect(employee).toMatchObject({status:'invited',attendanceRegistrationState:'not_registered',attendanceReady:false,approvedAttendanceDeviceId:null})
+    const codePath=`/attendance/security/employees/${employee.id}/registration-code`
+    const issue=async()=> (await post(codePath,ownerCookie,{identityVerified:true}).expect(201)).body.registrationCode as string
+    const invitation=await post(`/employees/${employee.id}/activation-link`,ownerCookie,{}).expect(201)
+    const inviteToken=new URL(invitation.body.activationLink).searchParams.get('token')
+    const registrationCode=await issue()
+    const preview=await request(app.getHttpServer()).post('/api/v1/auth/invitation').set(headers()).send({token:inviteToken}).expect(200)
+    expect(preview.body).toMatchObject({organisationId:org.id,attendanceSecurity:'required',attendanceSetupPending:true})
+    expect(preview.body).not.toHaveProperty('registrationCode')
+    await post('/attendance/security/registration/options',workerCookie,{registrationCode}).expect(403)
+    await request(app.getHttpServer()).post('/api/v1/auth/accept-invitation').set(headers()).send({token:inviteToken,password}).expect(204)
+    const readiness=async(state:string,ready:boolean,approvedAttendanceDeviceId:string|null=null)=>{
+      const today=await get('/attendance/me/today',workerCookie).expect(200)
+      expect(today.body.employee).toMatchObject({status:'active',attendanceRegistrationState:state,attendanceReady:ready,approvedAttendanceDeviceId})
+    }
+    await readiness('pending_registration',false)
 
     const policy=await put('/attendance/security/policy',ownerCookie,{attendanceSecurity:'required'}).expect(200)
     expect(policy.body).toEqual({attendanceSecurity:'required'})
@@ -75,8 +86,6 @@ describe('attendance personal credential policy', () => {
       post('/attendance/attempts',workerCookie,{action:'CHECK_IN',clientRequestId,credential,location,...(assertionInput?{assertion:assertionInput}:{})}).expect(201)
     const qr={method:'QR' as const,token:site.credentials!.qrToken}
     const security='/attendance/security'
-    const codePath=`${security}/employees/${employee.id}/registration-code`
-    const issue=async()=> (await post(codePath,ownerCookie,{identityVerified:true}).expect(201)).body.registrationCode as string
     const assertionOptions=(id:string,action='CHECK_IN')=>post(`${security}/assertion/options`,workerCookie,{action,clientRequestId:id,credential:qr,location})
 
     // Shared login credentials alone cannot authorise attendance once the policy is on.
@@ -92,16 +101,19 @@ describe('attendance personal credential policy', () => {
     await post(codePath,ownerCookie,{identityVerified:false}).expect(400)
     await post(codePath,workerCookie,{identityVerified:true}).expect(403)
     await post(`${security}/registration/options`,workerCookie,{}).expect(400)
-    const registrationCode=await issue()
     const starts=await Promise.all([1,2].map(()=>post(`${security}/registration/options`,workerCookie,{registrationCode})))
     expect(starts.map(r=>r.status).sort()).toEqual([201,403])
     expect(starts.find(r=>r.status===403)!.body.error.code).toBe('INVALID_REGISTRATION_CODE')
     const options=starts.find(r=>r.status===201)!
+    await readiness('pending_registration',false)
     expectOpenApiResponse('AttendanceSecurityController_start',201,options.body)
     const origin=process.env.APP_ORIGIN!,rpId=new URL(origin).hostname
     const enrolled=registration(options.body.challenge,origin,rpId)
     const pending=await post('/attendance/security/registration',workerCookie,enrolled.input).expect(201)
-    expect(pending.body).toMatchObject({status:'pending',backupEligible:false})
+    expect(pending.body).toMatchObject({status:'pending',backupEligible:false,organisationId:org.id,employeeId:employee.id})
+    const deviceId=pending.body.attendanceDeviceId
+    expect(deviceId).not.toBe(enrolled.input.id)
+    await readiness('pending_approval',false)
     expectOpenApiResponse('AttendanceSecurityController_finish',201,pending.body)
     await post('/attendance/security/registration',workerCookie,enrolled.input).expect(403)
     const pendingAttempt=await attempt(qr,randomUUID(),assertion(enrolled.authenticator,options.body.challenge,origin,rpId))
@@ -114,6 +126,32 @@ describe('attendance personal credential policy', () => {
     await post(`/attendance/security/credentials/${pending.body.id}/review`,ownerCookie,{decision:'approve'}).expect(201)
     const approved=await get('/attendance/security/me',workerCookie).expect(200)
     expect(approved.body[0].status).toBe('approved')
+    await readiness('registered_and_approved',true,deviceId)
+
+    // Neither the public reference nor an authenticated session can supply the signed proof.
+    const copiedId=randomUUID()
+    const copiedPayload={action:'CHECK_IN',clientRequestId:copiedId,credential:qr,location}
+    const loginOnly=await post('/attendance/attempts',sharedLogin,{...copiedPayload,clientRequestId:randomUUID()}).expect(201)
+    expect(loginOnly.body).toMatchObject({success:false,error:{detail:'assertion_required'}})
+    const copiedOptions=await post(`${security}/assertion/options`,sharedLogin,copiedPayload).expect(201)
+    expect(copiedOptions.body.allowCredentials).toEqual([{type:'public-key',id:enrolled.input.id}])
+    const otherDevice=registration('other-employee',origin,rpId)
+    const unrelated=otherDevice.authenticator
+    const copied=await post('/attendance/attempts',sharedLogin,{...copiedPayload,
+      assertion:{...assertion(unrelated,copiedOptions.body.challenge,origin,rpId),id:deviceId}}).expect(201)
+    expect(copied.body).toMatchObject({success:false,error:{detail:'credential_not_found'}})
+    await run(async tx=>{
+      const member=await tx.membership.create({data:{organisationId:org.id,userId:intruder.id,role:'EMPLOYEE'}})
+      const colleague=await tx.employee.create({data:{organisationId:org.id,membershipId:member.id,employeeCode:'Guard-2',
+        email:intruder.email,fullName:'Colleague',position:'Guard',status:'active'}})
+      await tx.personalCredential.create({data:{organisationId:org.id,employeeId:colleague.id,credentialId:unrelated.credentialId,
+        publicKey:otherDevice.publicKey,counter:0,backupEligible:false,backedUp:false,status:'approved'}})
+    })
+    const otherPayload={...copiedPayload,clientRequestId:randomUUID()}
+    const otherOptions=await post(`${security}/assertion/options`,sharedLogin,otherPayload).expect(201)
+    const otherKey=await post('/attendance/attempts',sharedLogin,{...otherPayload,
+      assertion:assertion(unrelated,otherOptions.body.challenge,origin,rpId)}).expect(201)
+    expect(otherKey.body).toMatchObject({success:false,error:{detail:'credential_not_found'}})
 
     const wrongPin=site.credentials!.pin==='00000'?'00001':'00000'
     const invalidSite=await post(`${security}/assertion/options`,workerCookie,{action:'CHECK_IN',clientRequestId:randomUUID(),
@@ -164,10 +202,11 @@ describe('attendance personal credential policy', () => {
 
     // A fresh challenge is required for check-out; the check-in challenge cannot be reused.
     const checkOutId=randomUUID()
-    const outChallenge=await assertionOptions(checkOutId,'CHECK_OUT').expect(201)
+    const pin={method:'PIN',pin:site.credentials!.pin,workplaceId:site.id}
+    const outPayload={action:'CHECK_OUT',clientRequestId:checkOutId,credential:pin,location}
+    const outChallenge=await post(`${security}/assertion/options`,workerCookie,outPayload).expect(201)
     const outProof=assertion(enrolled.authenticator,outChallenge.body.challenge,origin,rpId)
-    const checkedOut=await post('/attendance/attempts',workerCookie,{action:'CHECK_OUT',clientRequestId:checkOutId,
-      credential:qr,location,assertion:outProof}).expect(201)
+    const checkedOut=await post('/attendance/attempts',workerCookie,{...outPayload,assertion:outProof}).expect(201)
     expect(checkedOut.body).toMatchObject({success:true,data:{record:{sessionStatus:'COMPLETED'}}})
 
     // Expired challenges are rejected.
@@ -185,20 +224,23 @@ describe('attendance personal credential policy', () => {
     await post(`/attendance/security/credentials/${pending.body.id}/review`,ownerCookie,{decision:'revoke',reason:'lost'}).expect(201)
     const revokedAttempt=await attempt(qr,revokedId,assertion(enrolled.authenticator,revokedOptions.body.challenge,origin,rpId))
     expect(revokedAttempt.body.error.code).toBe('credential_revoked')
+    await readiness('revoked',false)
     const afterRevoke=await assertionOptions(randomUUID()).expect(403)
     expect(afterRevoke.body.error.code).toBe('CREDENTIAL_REVOKED')
 
     const fresh=await login(worker.email)
     expect((await post(codePath,ownerCookie,{identityVerified:true}).expect(409)).body.error.code).toBe('REPLACEMENT_REQUEST_REQUIRED')
     await post(`${security}/replacement-requests`,fresh,{}).expect(204)
+    await readiness('replacement_required',false)
     const replacementOptions=await post('/attendance/security/registration/options',fresh,{registrationCode:await issue()}).expect(201)
     const replacement=registration(replacementOptions.body.challenge,origin,rpId)
     const replacementKey=await post('/attendance/security/registration',fresh,replacement.input).expect(201)
     expect(replacementKey.body.status).toBe('pending')
+    expect(replacementKey.body.attendanceDeviceId).not.toBe(deviceId)
     await post(`/attendance/security/credentials/${replacementKey.body.id}/review`,ownerCookie,{decision:'approve'}).expect(201)
     const keys=await get('/attendance/security/me',fresh).expect(200)
     expect(keys.body).toEqual(expect.arrayContaining([
-      expect.objectContaining({id:pending.body.id,status:'revoked'}),
+      expect.objectContaining({id:pending.body.id,status:'revoked',attendanceDeviceId:deviceId}),
       expect.objectContaining({id:replacementKey.body.id,status:'approved'}),
     ]))
     const indicators=await get('/attendance/security/indicators',ownerCookie).expect(200)

@@ -324,7 +324,7 @@ jobs:
       - name: Apply database migrations
         run: pnpm --filter @nthawi/api migrate
 
-      - name: Verify existing Phase 36 data upgrades
+      - name: Verify existing Phase 36 and v0.2.0 data upgrades
         run: bash backend/test/phase37-upgrade.sh "$(docker compose -p nthawi-ci -f backend/compose.yml ps -q db)"
 
       - name: Lint

@@ -16,8 +16,8 @@ export async function reviewScope(tx:Tx,c:Workspace) {
 }
 
 export async function lockEmployee(tx:Tx,c:Workspace,id:string) {
-  const [employee]=await tx.$queryRaw<{membershipId:string|null;replacementRequestedAt:Date|null;status:string}[]>`
-    SELECT membership_id AS "membershipId",replacement_requested_at AS "replacementRequestedAt",status
+  const [employee]=await tx.$queryRaw<{membershipId:string|null;replacementRequestedAt:Date|null;status:string;email:string}[]>`
+    SELECT membership_id AS "membershipId",replacement_requested_at AS "replacementRequestedAt",status,email
     FROM employees WHERE organisation_id=${c.organisationId}::uuid AND id=${id}::uuid FOR UPDATE`
   if (!employee) throw new NotFoundException()
   return employee
@@ -45,13 +45,18 @@ export async function cancelRegistration(tx:Tx,c:Workspace,employeeId:string) {
   }
 }
 
-export async function generateRegistration(tx:Tx,c:Workspace,employeeId:string,identityVerified:boolean) {
+export async function generateRegistration(tx:Tx,c:Workspace,employeeId:string,identityVerified:boolean,replaceExisting=false) {
   if (identityVerified!==true) throw new BadRequestException()
   const employee=await supervisedEmployee(tx,c,employeeId)
-  if (!employee.membershipId || employee.status!=='active') throw new ForbiddenException()
+  const invited=employee.status==='invited' && !employee.membershipId
+  if (invited && await tx.user.findFirst({where:{id:c.userId,email:employee.email},select:{id:true}})) throw new ForbiddenException()
+  if (!invited && (!employee.membershipId || employee.status!=='active')) throw new ForbiddenException()
   const scope={organisationId:c.organisationId,employeeId}
   const prior=await tx.personalCredential.findFirst({where:{...scope,status:{in:['approved','revoked']}},select:{id:true}})
-  if (prior && !employee.replacementRequestedAt) throw new ApiError('REPLACEMENT_REQUEST_REQUIRED')
+  if (replaceExisting) {
+    if (!prior) throw new ApiError('CREDENTIAL_STATE_CONFLICT')
+    await audit(tx,c,'credential.replacement_initiated_by_employer',employeeId)
+  } else if (prior && !employee.replacementRequestedAt) throw new ApiError('REPLACEMENT_REQUEST_REQUIRED')
   await cancelRegistration(tx,c,employeeId)
   const registrationCode=randomBytes(16).toString('base64url')
   const expiresAt=new Date(Date.now()+300_000)

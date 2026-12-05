@@ -17,6 +17,8 @@ export class AssertionInput extends CredentialResponseInput {
 export class SupervisionConfirmation {
   @ApiProperty({type:'boolean',enum:[true],description:'Employer has physically verified the named employee.'})
   @Equals(true) identityVerified!:boolean
+  @ApiPropertyOptional({description:'Explicitly initiate replacement of an approved or previously revoked credential, even without an employee request.'})
+  @ValidateIf(o=>o.replaceExisting!==undefined) @IsBoolean() replaceExisting?:boolean
 }
 export class RegistrationCodeInput {
   @ApiProperty({pattern:'^[A-Za-z0-9_-]{22}$'}) @Matches(/^[A-Za-z0-9_-]{22}$/) registrationCode!:string
@@ -38,6 +40,8 @@ export class CredentialDecision {
 }
 export class PersonalCredentialStatus {
   @ApiProperty({format:'uuid'}) id!:string
+  @ApiProperty({format:'uuid'}) organisationId!:string
+  @ApiProperty({readOnly:true,pattern:'^NTW-[0-9A-F]{8}-[0-9A-F]{4}-4[0-9A-F]{3}-[89AB][0-9A-F]{3}-[0-9A-F]{12}$',description:'Public Nthawi registration reference. Never a proof of possession or a WebAuthn rawId.'}) attendanceDeviceId!:string
   @ApiProperty({format:'uuid'}) employeeId!:string
   @ApiProperty({enum:['pending','approved','rejected','revoked']}) status!:string
   @ApiProperty() backupEligible!:boolean

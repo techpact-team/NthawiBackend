@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { securityErrorCodes } from './api-error'
+import { registrationStates } from '../modules/attendance/employee-readiness'
 
 export class ApiErrorDetailResponse {
   @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'UNAVAILABLE', 'REQUEST_TIMEOUT','SERVER_ERROR',...securityErrorCodes] })
@@ -123,6 +124,9 @@ export class WorkplaceResponse {
 }
 
 export class EmployeeResponse {
+  @ApiProperty({type:String,nullable:true,readOnly:true,description:'Public reference of the currently approved credential, including during replacement. Null before approval or after revocation.'}) approvedAttendanceDeviceId!:string|null
+  @ApiProperty({enum:[...registrationStates],description:'Current device setup or replacement progress, independent of employment status.'}) attendanceRegistrationState!:string
+  @ApiProperty({description:'Active linked employee satisfies the current device policy. Workplace, location, schedule and required fresh assertion are checked at submission.'}) attendanceReady!:boolean
   @ApiProperty({type:String,format:'date-time',nullable:true}) replacementRequestedAt!:Date|null
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty({ format: 'uuid' }) organisationId!: string
@@ -159,6 +163,9 @@ export class ScheduleResponse {
 }
 
 export class InvitationPreviewResponse {
+  @ApiProperty({format:'uuid'}) organisationId!:string
+  @ApiProperty({enum:['optional','required','required_non_backup']}) attendanceSecurity!:string
+  @ApiProperty({description:'An unexpired supervised code is available for this invitee. Sign in on the intended attendance device after activation to redeem it.'}) attendanceSetupPending!:boolean
   @ApiProperty({ format: 'email' }) email!: string
   @ApiProperty() fullName!: string
   @ApiProperty() organisationName!: string

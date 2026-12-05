@@ -12,7 +12,7 @@ import { attendanceBinding } from './attendance-payload'
 import { credentialRejection, credentialWorkplace } from './credentials'
 import { effective } from '../workforce/workforcescope'
 
-export const statusFields={id:true,employeeId:true,createdAt:true,status:true,backupEligible:true,backedUp:true,
+export const statusFields={id:true,attendanceDeviceId:true,organisationId:true,employeeId:true,createdAt:true,status:true,backupEligible:true,backedUp:true,
   approvedAt:true,approvedBy:true,revokedAt:true,revocationReason:true,lastVerifiedAt:true} as const
 const timeout=90_000
 function relyingParty() {

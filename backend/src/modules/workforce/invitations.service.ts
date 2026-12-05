@@ -31,7 +31,12 @@ export class Invitations {
         include:{employee:true}})
       if (!invite || invite.employee.status !== 'invited' || invite.employee.email !== invite.email) throw new BadRequestException()
       const org = await tx.organisation.findFirstOrThrow({where:{id:organisationId,status:'ACTIVE'}})
-      if (!password) return { email:invite.email,fullName:invite.employee.fullName,organisationName:org.name,role:invite.role }
+      if (!password) {
+        const code=await tx.deviceRegistration.findFirst({where:{organisationId,employeeId:invite.employeeId,
+          cancelledAt:null,consumedAt:null,expiresAt:{gt:new Date()}},select:{id:true}})
+        return {email:invite.email,fullName:invite.employee.fullName,organisationName:org.name,role:invite.role,
+          organisationId,attendanceSecurity:org.attendanceSecurity,attendanceSetupPending:!!code}
+      }
       await tx.$queryRaw`SELECT id FROM employees WHERE id=${invite.employeeId}::uuid FOR UPDATE`
       const claimed = await tx.invitation.updateMany({where:{id:invite.id,acceptedAt:null,revokedAt:null,expiresAt:{gt:new Date()}},data:{acceptedAt:new Date()}})
       if (!claimed.count) throw new ConflictException()

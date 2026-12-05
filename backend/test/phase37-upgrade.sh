@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Exercise the stored Phase 36 schema and data in a fresh disposable database.
+# Exercise the Phase 36 and v0.2.0 schemas and data in a fresh disposable database.
+# Run from the repository root with the usual backend integration-test environment.
 # Usage: bash backend/test/phase37-upgrade.sh <isolated-postgis-test-container>
 set -euo pipefail
 container=${1:?test container required}
@@ -30,7 +31,15 @@ VALUES(ws_org(),'22222222-2222-4222-8222-222222222222','legacy-key','\xCAFE',42,
 COMMIT;
 SQL
   fi
-  psql_test nthawi_migrate < "$sql"
+  if [[ $version == 202612050001_attendance_device_reference ]]; then
+    # Keep the application connection on this disposable database during the
+    # v0.2.0 seed -> migration -> signed checkout (one in-memory private key).
+    test_url=$(node -e 'const u=new URL(process.env.DATABASE_URL);u.pathname=process.argv[1];console.log(u.href)' "$database")
+    DATABASE_URL="$test_url" UPGRADE_TEST_CONTAINER="$container" pnpm --dir backend exec jest \
+      --runInBand --testRegex='phase38-upgrade\.ts$'
+  else
+    psql_test nthawi_migrate < "$sql"
+  fi
 done
 psql_test nthawi_app <<'SQL'
 BEGIN;
@@ -49,4 +58,4 @@ DO $$ BEGIN
 END $$;
 ROLLBACK;
 SQL
-echo 'Phase 36 upgrade compatibility verified.'
+echo 'Phase 36 and v0.2.0 upgrade compatibility verified.'

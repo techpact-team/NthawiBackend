@@ -10,7 +10,7 @@ const errors = {
   INVALID_REGISTRATION_RESPONSE: [403, 'Registration verification failed. Obtain a new supervised code.'],
   REGISTRATION_CHALLENGE_INVALID: [403, 'The registration challenge has expired or is no longer available.'],
   SUPERVISED_REGISTRATION_REQUIRED: [409, 'A new supervised registration is required.'],
-  REPLACEMENT_REQUEST_REQUIRED: [409, 'The employee must request replacement first.'],
+  REPLACEMENT_REQUEST_REQUIRED: [409, 'Request replacement or explicitly confirm employer-initiated replacement.'],
   BACKUP_ELIGIBLE_CREDENTIAL: [409, 'This credential cannot satisfy the non-backup policy.'],
   CREDENTIAL_STATE_CONFLICT: [409, 'This credential cannot be reviewed in its current state.'],
   WORKPLACE_VERIFICATION_FAILED: [403, 'Workplace QR or PIN verification failed.'],

@@ -50,6 +50,33 @@ describe('supervised attendance device lifecycle',()=>{
     return {org,run,send,owner,manager,supervisor,worker,employee,path,issue,start,enrol,approve}
   }
 
+  it('keeps the invited employee when setup is deferred, cancelled or the invitation changes identity',async()=>{
+    const {org,owner,worker,run,send}=await fixture()
+    const root=`/api/v1/organisations/${org.id}/employees`
+    const headers={Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1',Cookie:owner.cookie}
+    const input={email:`${randomUUID()}@example.test`,fullName:'Invitee',employeeCode:'new',position:'Staff',role:'employee'}
+    const saved=await request(app.getHttpServer()).post(root).set(headers).send(input).expect(201)
+    const id=saved.body.id, path=`/employees/${id}/registration-code`
+    const profile=async(state:string)=>{
+      const result=await request(app.getHttpServer()).get(`${root}/${id}`).set(headers).expect(200)
+      expect(result.body).toMatchObject({id,status:'invited',attendanceRegistrationState:state,attendanceReady:false})
+    }
+    await profile('not_registered')
+    await send('put','/policy',owner,{attendanceSecurity:'optional'}).expect(200)
+    const optional=await request(app.getHttpServer()).get(`/api/v1/organisations/${org.id}/attendance/me/today`).set('Cookie',worker.cookie).expect(200)
+    expect(optional.body.employee).toMatchObject({status:'active',attendanceRegistrationState:'not_registered',attendanceReady:true})
+    await profile('not_registered')
+    await send('post',path,owner,{identityVerified:true}).expect(201)
+    await profile('pending_registration')
+    await send('delete',path,owner).expect(204)
+    await profile('not_registered')
+    await send('post',path,owner,{identityVerified:true}).expect(201)
+    await request(app.getHttpServer()).put(`${root}/${id}`).set(headers).send({...input,email:owner.email}).expect(200)
+    await profile('not_registered')
+    await send('post',path,owner,{identityVerified:true}).expect(403)
+    expect(await run(tx=>tx.deviceRegistration.count({where:{employeeId:id,cancelledAt:null}}))).toBe(0)
+  },30_000)
+
   it('scopes the grant, enforces expiry, cancellation, recent login and the per-account guess budget',async()=>{
     const {run,org,owner,worker,manager,employee,send,path,issue,start}=await fixture()
     const expired=randomBytes(16).toString('base64url')
@@ -110,7 +137,7 @@ describe('supervised attendance device lifecycle',()=>{
   },30_000)
 
   it('enforces signed backup eligibility and serialises replacement and approval',async()=>{
-    const {run,org,owner,worker,employee,send,issue,start,enrol,approve}=await fixture()
+    const {run,org,owner,worker,manager,employee,path,send,start,enrol,approve}=await fixture()
     const policy=(mode:string)=>send('put','/policy',owner,{attendanceSecurity:mode}).expect(200)
     const backup=await enrol(true)
     expect(backup.body).toMatchObject({backupEligible:true,status:'pending'})
@@ -119,13 +146,18 @@ describe('supervised attendance device lifecycle',()=>{
     expect((await enrol(true)).body.error.code).toBe('BACKUP_ELIGIBLE_CREDENTIAL')
     const first=await enrol()
     await approve(first.body.id).expect(201)
-    await Promise.all([1,2].map(()=>send('post','/replacement-requests',worker).expect(204)))
-    const codes=await Promise.all([issue(),issue()])
+    const replace={identityVerified:true,replaceExisting:true}
+    await send('post',path,manager,replace).expect(403)
+    await send('post',path,owner,{replaceExisting:true}).expect(400)
+    const codes=await Promise.all([1,2].map(async()=>(await send('post',path,owner,replace).expect(201)).body.registrationCode))
     const options=await Promise.all(codes.map(code=>start(code)))
     expect(options.map(o=>o.status).sort()).toEqual([201,403])
     const origin=process.env.APP_ORIGIN!
     const replacement=registration(options.find(o=>o.status===201)!.body.challenge,origin,new URL(origin).hostname)
     const pending=await send('post','/registration',worker,replacement.input).expect(201)
+    const today=await request(app.getHttpServer()).get(`/api/v1/organisations/${org.id}/attendance/me/today`).set('Cookie',worker.cookie).expect(200)
+    expect(today.body.employee).toMatchObject({attendanceRegistrationState:'pending_approval',attendanceReady:true,
+      approvedAttendanceDeviceId:first.body.attendanceDeviceId,replacementRequestedAt:null})
     const keys=()=>run(tx=>tx.personalCredential.findMany({where:{organisationId:org.id,employeeId:employee.id,status:'approved'}}))
     expect((await keys()).map(k=>k.id)).toEqual([first.body.id])
     // Verify the partial unique index even if a caller omits the application checks.
@@ -133,7 +165,9 @@ describe('supervised attendance device lifecycle',()=>{
     await Promise.all([1,2].map(()=>approve(pending.body.id).expect(201)))
     expect((await keys()).map(k=>k.id)).toEqual([pending.body.id])
     const old=await run(tx=>tx.personalCredential.findUniqueOrThrow({where:{id:first.body.id}}))
-    expect(old).toMatchObject({status:'revoked',revokedAt:expect.any(Date),revocationReason:'replaced',approvedBy:expect.any(String)})
+    expect(old).toMatchObject({status:'revoked',attendanceDeviceId:first.body.attendanceDeviceId,
+      revokedAt:expect.any(Date),revocationReason:'replaced',approvedBy:expect.any(String)})
+    expect(old.attendanceDeviceId).not.toEqual(pending.body.attendanceDeviceId)
   },30_000)
 
   it('rejects an already-issued assertion by a synchronisable key when strict enforcement begins',async()=>{
@@ -152,6 +186,8 @@ describe('supervised attendance device lifecycle',()=>{
       location:{latitude:2,longitude:3,accuracyMetres:1,capturedAt:new Date().toISOString()}}
     const challenge=await send('post','/assertion/options',worker,payload).expect(201)
     await send('put','/policy',owner,{attendanceSecurity:'required_non_backup'}).expect(200)
+    const today=await request(app.getHttpServer()).get(`/api/v1/organisations/${org.id}/attendance/me/today`).set('Cookie',worker.cookie).expect(200)
+    expect(today.body.employee).toMatchObject({attendanceRegistrationState:'replacement_required',attendanceReady:false})
     expect((await send('post','/assertion/options',worker,payload).expect(409)).body.error.code).toBe('BACKUP_ELIGIBLE_CREDENTIAL')
     const attempt=await request(app.getHttpServer()).post(`/api/v1/organisations/${org.id}/attendance/attempts`)
       .set({Origin:origin,'X-Nthawi-Request':'1',Cookie:worker.cookie})

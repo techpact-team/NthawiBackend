@@ -61,9 +61,9 @@ export class AttendanceSecurityController {
       return tx.personalCredential.findMany({where:{organisationId:c.organisationId,...scope},select:statusFields,orderBy:{createdAt:'desc'}})
     })
   }
-  @Post('employees/:id/registration-code') @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractResponse(201,RegistrationCodeResponse,'Issue a single-use code for a physically identified employee. Expires in five minutes; replaces previous codes, registration challenges and pending credentials. Display only to the employee.')
+  @Post('employees/:id/registration-code') @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractResponse(201,RegistrationCodeResponse,'Onboarding: issue a five-minute code for an invited or active employee after identity verification. Only the activated employee can redeem it. For employer-initiated replacement explicitly set replaceExisting:true; the approved key remains active until replacement approval. Supersedes earlier codes, ceremonies and pending credentials.')
   generate(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:SupervisionConfirmation) {
-    return this.tenants.run(a.userId,org,(tx,c)=>generateRegistration(tx,c,id,input.identityVerified))
+    return this.tenants.run(a.userId,org,(tx,c)=>generateRegistration(tx,c,id,input.identityVerified,input.replaceExisting))
   }
   @Delete('employees/:id/registration-code') @HttpCode(204) @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractNoContent(204,'Cancel the code, registration ceremony and any pending enrolment. Approved keys remain usable.')
   cancel(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
