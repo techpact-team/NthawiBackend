@@ -27,7 +27,7 @@ Request schemas, required fields, optional fields, enums, nested attempt credent
 
 Attendance and report range endpoints require `from` and `to` as valid `YYYY-MM-DD` local work dates. Both ends are inclusive; `to` must not precede `from`; the difference may not exceed 366 days. The organisation timezone defines work dates. Supported optional filters are `workplaceId` and `employeeId` (UUIDs). Employees are always restricted to themselves, and supervisors remain restricted to assigned workplaces even if they supply a filter.
 
-Schedule `days` use Sunday `0` through Saturday `6`; each day may appear once. Times use 24-hour `HH:mm` in the organisation timezone. `endTime` at or before `startTime` denotes an overnight schedule. Break duration must be less than the scheduled shift duration. `flexible` is optional but can only be `false`.
+Schedule `days` use Sunday `0` through Saturday `6`; each day may appear once. Times use 24-hour local `HH:mm`. `endTime` at or before `startTime` denotes an overnight schedule. Break duration must be less than the scheduled shift duration. `flexible` is optional but can only be `false`. `POST /schedules` and `PUT /schedules/{id}` within the organisation accept optional `dayOverrides: [{dayOfWeek,startTime,endTime,breakMinutes}]`. Each override must name a distinct weekday in `days`; the top-level hours and break apply to all other selected weekdays. `PUT` replaces the full weekly schedule, including overrides. Responses provide `workingDays` (including `endsNextDay`) in weekday order. The top-level times and break remain a legacy weekly summary.
 
 Attendance attempt credentials are conditional: `method: "QR"` requires a 43-character URL-safe `token` and forbids PIN fields; `method: "PIN"` requires a 5-digit `pin` and `workplaceId` and forbids `token`. `location` requires latitude, longitude, accuracy from 0 to 10,000 metres, and an ISO date-time `capturedAt` with an explicit timezone offset. `clientRequestId` is a UUID and is the attendance attempt retry key.
 
@@ -113,7 +113,7 @@ Supplying the source on a `PUT` reconfirms the location. On an ordinary settings
 | `POST /organisations/{org}/attendance/attempts` | Active employee | `201` accepted or rejected attempt receipt |
 | `GET /organisations/{org}/attendance/attempts/by-request/{id}` | Active employee | `200` receipt by client request UUID |
 | `GET /organisations/{org}/attendance/attempts/{id}` | Active employee | `200` receipt by attempt UUID |
-| `GET /organisations/{org}/attendance/me/today` | Active employee | `200` employee, assigned workplace/schedule, and organisation context |
+| `GET /organisations/{org}/attendance/me/today` | Active employee | `200` employee/readiness, workplace, assigned schedule, organisation-local roster day, and attendance context |
 | `GET /organisations/{org}/attendance/me/history` | Active employee | `200` attendance records; requires range query |
 | `GET /organisations/{org}/attendance` | Member, role scoped | `200` attendance records; requires range query |
 | `GET /organisations/{org}/attendance/live` | Member, role scoped | `200` same record collection as `/attendance` |
@@ -140,7 +140,7 @@ New organisations start with `required`. Upgrading does not change an existing o
 | `DELETE /organisations/{org}/attendance/security/employees/{id}/registration-code` | Same as issuance | `204` cancels the code, outstanding enrolment challenge and pending registration |
 | `POST /organisations/{org}/attendance/security/replacement-requests` | Active employee with approved or revoked key | No body; `204`. Records request, notifies owner and sets `EmployeeResponse.replacementRequestedAt`. |
 | `POST /organisations/{org}/attendance/security/registration/options` | Active employee, recent login | `{registrationCode}`; `201` WebAuthn creation options with platform hint |
-| `POST /organisations/{org}/attendance/security/registration` | Active employee, recent login | `201` cryptographically verified credential in `pending` status |
+| `POST /organisations/{org}/attendance/security/registration` | Active employee, recent login | Base64url `{id,clientDataJSON,attestationObject}` with `id` from WebAuthn `rawId`; `201` verified credential in `pending` status |
 | `POST /organisations/{org}/attendance/security/credentials/{id}/review` | Independent owner or delegated supervisor | `{decision:"approve"|"reject"|"revoke"}`; for revoke include `reason`: `lost`, `damaged`, `compromised` or `employer_decision`. `201` updated status. |
 | `POST /organisations/{org}/attendance/security/assertion/options` | Active employee | `201` WebAuthn request options for the specified workplace attendance payload |
 | `GET /organisations/{org}/attendance/security/indicators` | Owner | `200` seven-day review indicators, not misconduct findings |

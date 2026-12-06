@@ -147,13 +147,23 @@ export class EmployeeResponse {
   @ApiProperty({ type: [String], items: { type: 'string', format: 'uuid' } }) supervisedWorkplaceIds!: string[]
 }
 
+export class ScheduleWorkingDayResponse {
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 6, description: 'Sunday=0 through Saturday=6.' }) dayOfWeek!: number
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) startTime!: string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) endTime!: string
+  @ApiProperty({ description: 'The end time falls on the next local calendar date.' }) endsNextDay!: boolean
+  @ApiProperty({ type: 'integer', minimum: 0 }) breakMinutes!: number
+}
+
 export class ScheduleResponse {
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty({ format: 'uuid' }) organisationId!: string
   @ApiProperty() name!: string
   @ApiProperty({ type: [Number], items: { type: 'integer', minimum: 0, maximum: 6 } }) days!: number[]
-  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) startTime!: string
-  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) endTime!: string
+  @ApiProperty({ type: [ScheduleWorkingDayResponse], description: 'Configured working weekdays and their local hours, sorted Sunday through Saturday. Omitted weekdays are rest days.' })
+  workingDays!: ScheduleWorkingDayResponse[]
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', description: 'Legacy weekly summary. Use workingDays when displaying hours by weekday.' }) startTime!: string
+  @ApiProperty({ pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', description: 'Legacy weekly summary. Use workingDays when displaying hours by weekday.' }) endTime!: string
   @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 }) graceMinutes!: number
   @ApiProperty({ type: 'integer', minimum: 0, maximum: 240 }) breakMinutes!: number
   @ApiProperty({ enum: [false] }) flexible!: false
@@ -269,13 +279,23 @@ export class AttendanceOrganisationContextResponse {
   @ApiProperty() allowPinEntry!: boolean
 }
 
+export class AttendanceScheduleDayResponse {
+  @ApiProperty({ type: 'integer', minimum: 0, maximum: 6, description: 'Weekday of the organisation-local date; Sunday=0 through Saturday=6.' }) dayOfWeek!: number
+  @ApiProperty() isRestDay!: boolean
+  @ApiProperty({ type: String, nullable: true, pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', description: 'Local scheduled start, or null on a rest day.' }) startTime!: string | null
+  @ApiProperty({ type: String, nullable: true, pattern: '^([01]\\d|2[0-3]):[0-5]\\d$', description: 'Local scheduled end, or null on a rest day.' }) endTime!: string | null
+  @ApiProperty({ description: 'The shift ends on the next local calendar date. False on rest days.' }) endsNextDay!: boolean
+}
+
 export class AttendanceContextResponse {
-  @ApiProperty({format:'date'}) date!:string
+  @ApiProperty({format:'date',description:'Current date in the organisation timezone.'}) date!:string
   @ApiProperty({type:[AttendanceRecordResponse]}) records!:AttendanceRecordResponse[]
   @ApiProperty({type:AttendanceRecordResponse,nullable:true}) openSession!:AttendanceRecordResponse|null
   @ApiProperty({ type: EmployeeResponse }) employee!: EmployeeResponse
   @ApiProperty({ type: WorkplaceResponse, nullable: true }) workplace!: WorkplaceResponse | null
   @ApiProperty({ type: ScheduleResponse, nullable: true }) schedule!: ScheduleResponse | null
+  @ApiProperty({ type: AttendanceScheduleDayResponse, nullable: true, description: 'Current roster hours for date, independent of attendance records. Null without an active schedule.' })
+  scheduleDay!: AttendanceScheduleDayResponse | null
   @ApiProperty({ type: AttendanceOrganisationContextResponse }) organisation!: AttendanceOrganisationContextResponse
 }
 

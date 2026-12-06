@@ -247,11 +247,19 @@ export interface components {
     "token": string;
     "password": string;
   };
+    "ScheduleWorkingDayResponse": {
+    "dayOfWeek": number;
+    "startTime": string;
+    "endTime": string;
+    "endsNextDay": boolean;
+    "breakMinutes": number;
+  };
     "ScheduleResponse": {
     "id": string;
     "organisationId": string;
     "name": string;
     "days": Array<number>;
+    "workingDays": Array<components['schemas']["ScheduleWorkingDayResponse"]>;
     "startTime": string;
     "endTime": string;
     "graceMinutes": number;
@@ -261,13 +269,20 @@ export interface components {
     "status": string;
     "createdAt": string;
   };
-    "ScheduleInput": {
-    "name": string;
-    "days": Array<number>;
+    "ScheduleDayOverrideInput": {
     "startTime": string;
     "endTime": string;
-    "graceMinutes": number;
     "breakMinutes": number;
+    "dayOfWeek": number;
+  };
+    "ScheduleInput": {
+    "startTime": string;
+    "endTime": string;
+    "breakMinutes": number;
+    "name": string;
+    "days": Array<number>;
+    "graceMinutes": number;
+    "dayOverrides"?: Array<components['schemas']["ScheduleDayOverrideInput"]>;
     "flexible"?: false;
   };
     "AttendanceReceiptWorkplaceResponse": {
@@ -363,6 +378,13 @@ export interface components {
     "location": components['schemas']["Location"];
     "assertion"?: components['schemas']["AssertionInput"];
   };
+    "AttendanceScheduleDayResponse": {
+    "dayOfWeek": number;
+    "isRestDay": boolean;
+    "startTime": string | null;
+    "endTime": string | null;
+    "endsNextDay": boolean;
+  };
     "AttendanceOrganisationContextResponse": {
     "attendanceSecurity": "optional" | "required" | "required_non_backup";
     "id": string;
@@ -379,6 +401,7 @@ export interface components {
     "employee": components['schemas']["EmployeeResponse"];
     "workplace": components['schemas']["WorkplaceResponse"] | null;
     "schedule": components['schemas']["ScheduleResponse"] | null;
+    "scheduleDay": components['schemas']["AttendanceScheduleDayResponse"] | null;
     "organisation": components['schemas']["AttendanceOrganisationContextResponse"];
   };
     "AttendanceAttemptListItemResponse": {

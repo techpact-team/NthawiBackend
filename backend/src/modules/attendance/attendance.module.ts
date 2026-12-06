@@ -68,11 +68,17 @@ export class Register {
     const [site]=employee.workplaceId ? await this.sites.list(tx,employeeContext,employee.workplaceId,day) : []
     const [schedule]=employee.scheduleId?await this.schedules.list(tx,employeeContext,employee.scheduleId,day):[]
     const date=day.toISOString().slice(0,10)
+    const dayOfWeek=day.getUTCDay()
+    const workingDay=schedule?.workingDays.find(d=>d.dayOfWeek===dayOfWeek)
+    const scheduleDay=schedule ? {
+      dayOfWeek,isRestDay:!workingDay,startTime:workingDay?.startTime ?? null,
+      endTime:workingDay?.endTime ?? null,endsNextDay:workingDay?.endsNextDay ?? false,
+    } : null
     const [clock]=await tx.$queryRaw<{at:Date}[]>`SELECT clock_timestamp()::timestamptz(3) AS at`
     const records=await this.rows(tx,c,{from:date,to:date},true)
     const open=await tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
       sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock.at-90*60_000)}}},include:{shift:true}})
-    return {employee,workplace:site ?? null,schedule:schedule ?? null,organisation:{...org,pinLength:5,allowPinEntry:true},
+    return {employee,workplace:site ?? null,schedule:schedule ?? null,scheduleDay,organisation:{...org,pinLength:5,allowPinEntry:true},
       date,records,openSession:open?record(open.shift,open,clock.at):null}
   }
   @Interval(300_000)
@@ -112,7 +118,7 @@ class AttendanceController {
   byId(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.receipt(tx,c,id,false))
   }
-  @Get('attendance/me/today') @ApiOrganisationPath() @ApiOperation({ summary: 'Read the current employee’s workplace and schedule context.' }) @ApiContractResponse(200, AttendanceContextResponse, 'Current employee, assigned workplace and schedule. Missing assignments are null.')
+  @Get('attendance/me/today') @ApiOrganisationPath() @ApiOperation({ summary: 'Read the current employee’s attendance readiness, workplace and schedule context.' }) @ApiContractResponse(200, AttendanceContextResponse, 'Current employee, assigned workplace and schedule for the organisation-local date. Missing assignments are null.')
   context(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.register.context(tx,c))
   }

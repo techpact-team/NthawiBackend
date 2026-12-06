@@ -6359,7 +6359,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Current employee, assigned workplace and schedule. Missing assignments are null.",
+            "description": "Current employee, assigned workplace and schedule for the organisation-local date. Missing assignments are null.",
             "content": {
               "application/json": {
                 "schema": {
@@ -6474,7 +6474,7 @@
             "ws_session": []
           }
         ],
-        "summary": "Read the current employee’s workplace and schedule context.",
+        "summary": "Read the current employee’s attendance readiness, workplace and schedule context.",
         "tags": [
           "Attendance"
         ]
@@ -14173,6 +14173,40 @@
           "password"
         ]
       },
+      "ScheduleWorkingDayResponse": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "Sunday=0 through Saturday=6."
+          },
+          "startTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+          },
+          "endsNextDay": {
+            "type": "boolean",
+            "description": "The end time falls on the next local calendar date."
+          },
+          "breakMinutes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "startTime",
+          "endTime",
+          "endsNextDay",
+          "breakMinutes"
+        ]
+      },
       "ScheduleResponse": {
         "type": "object",
         "properties": {
@@ -14195,13 +14229,22 @@
             },
             "type": "array"
           },
+          "workingDays": {
+            "description": "Configured working weekdays and their local hours, sorted Sunday through Saturday. Omitted weekdays are rest days.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleWorkingDayResponse"
+            }
+          },
           "startTime": {
             "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Legacy weekly summary. Use workingDays when displaying hours by weekday."
           },
           "endTime": {
             "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$"
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Legacy weekly summary. Use workingDays when displaying hours by weekday."
           },
           "graceMinutes": {
             "type": "integer",
@@ -14235,6 +14278,7 @@
           "organisationId",
           "name",
           "days",
+          "workingDays",
           "startTime",
           "endTime",
           "graceMinutes",
@@ -14245,9 +14289,56 @@
           "createdAt"
         ]
       },
+      "ScheduleDayOverrideInput": {
+        "type": "object",
+        "properties": {
+          "startTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "example": "08:00"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "example": "17:00"
+          },
+          "breakMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
+          },
+          "dayOfWeek": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "A weekday selected in days; Sunday=0 through Saturday=6."
+          }
+        },
+        "required": [
+          "startTime",
+          "endTime",
+          "breakMinutes",
+          "dayOfWeek"
+        ]
+      },
       "ScheduleInput": {
         "type": "object",
         "properties": {
+          "startTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "example": "08:00"
+          },
+          "endTime": {
+            "type": "string",
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "example": "17:00"
+          },
+          "breakMinutes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 240
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -14271,25 +14362,18 @@
             ],
             "type": "array"
           },
-          "startTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-            "example": "08:00"
-          },
-          "endTime": {
-            "type": "string",
-            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-            "example": "17:00"
-          },
           "graceMinutes": {
             "type": "integer",
             "minimum": 0,
             "maximum": 240
           },
-          "breakMinutes": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 240
+          "dayOverrides": {
+            "maxItems": 7,
+            "description": "Replace the default hours and break for selected working days. Include each weekday at most once.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDayOverrideInput"
+            }
           },
           "flexible": {
             "type": "boolean",
@@ -14300,12 +14384,12 @@
           }
         },
         "required": [
-          "name",
-          "days",
           "startTime",
           "endTime",
-          "graceMinutes",
-          "breakMinutes"
+          "breakMinutes",
+          "name",
+          "days",
+          "graceMinutes"
         ]
       },
       "AttendanceReceiptWorkplaceResponse": {
@@ -14824,6 +14908,43 @@
           "location"
         ]
       },
+      "AttendanceScheduleDayResponse": {
+        "type": "object",
+        "properties": {
+          "dayOfWeek": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 6,
+            "description": "Weekday of the organisation-local date; Sunday=0 through Saturday=6."
+          },
+          "isRestDay": {
+            "type": "boolean"
+          },
+          "startTime": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Local scheduled start, or null on a rest day."
+          },
+          "endTime": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+            "description": "Local scheduled end, or null on a rest day."
+          },
+          "endsNextDay": {
+            "type": "boolean",
+            "description": "The shift ends on the next local calendar date. False on rest days."
+          }
+        },
+        "required": [
+          "dayOfWeek",
+          "isRestDay",
+          "startTime",
+          "endTime",
+          "endsNextDay"
+        ]
+      },
       "AttendanceOrganisationContextResponse": {
         "type": "object",
         "properties": {
@@ -14873,7 +14994,8 @@
         "properties": {
           "date": {
             "type": "string",
-            "format": "date"
+            "format": "date",
+            "description": "Current date in the organisation timezone."
           },
           "records": {
             "type": "array",
@@ -14911,6 +15033,16 @@
               }
             ]
           },
+          "scheduleDay": {
+            "nullable": true,
+            "description": "Current roster hours for date, independent of attendance records. Null without an active schedule.",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AttendanceScheduleDayResponse"
+              }
+            ]
+          },
           "organisation": {
             "$ref": "#/components/schemas/AttendanceOrganisationContextResponse"
           }
@@ -14922,6 +15054,7 @@
           "employee",
           "workplace",
           "schedule",
+          "scheduleDay",
           "organisation"
         ]
       },

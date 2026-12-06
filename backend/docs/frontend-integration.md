@@ -102,7 +102,7 @@ For a regenerated client, use the OpenAPI path types or regenerate from `openapi
 | Value | Meaning / UI action |
 |---|---|
 | `not_registered` | No current setup or approved key. Offer supervised setup; rejected-only history is available in `/attendance/security/me`. |
-| `pending_registration` | A live code or enrolment challenge exists. Continue on the employee’s intended device. |
+| `pending_registration` | A live code or enrolment challenge exists. An issued challenge can only be completed in the same recent login session; ask for a fresh code if that ceremony cannot continue. |
 | `pending_approval` | Verified credential awaits independent approval. |
 | `registered_and_approved` | Approved credential meets the current policy. |
 | `revoked` | Previously approved credential was revoked; arrange replacement. |
@@ -117,6 +117,8 @@ For either secured clock action, collect QR/PIN and a fresh GPS fix first. POST 
 ### Employee data and report consistency
 
 `/attendance/me/today` and `/attendance/me/history` are scoped to the authenticated employee membership and organisation. Their record rows, employer attendance lists, dashboard summary, reports and CSV export come from the same planned shifts and attendance sessions. Use `reportDate` for organisation-local grouping and preserve `checkIn.at`/`checkOut.at` as instants. Incomplete sessions have no checkout and `grossDurationSeconds: null`; an empty duration total is `null`, while a measured zero remains `0`. A missing workplace, schedule, country, organisation GPS setting or notification preference is `null`; an empty list is an actual empty result. Show API errors distinctly from both null data and empty collections.
+
+Use `/attendance/me/today.date` and `.organisation.timezone` for the employee dashboard’s local date. Render assigned hours from `.scheduleDay` and the name from `.schedule.name`. `scheduleDay: null` means no available active schedule; an object with `isRestDay: true` means an assigned schedule has no hours on that weekday. `endsNextDay: true` means the end time falls on the next local date. Use `schedule.workingDays` for the weekly timetable. These are current roster settings, independent of `records` and `openSession`, which retain planned snapshots, clock events, and their own workplace timezone. Use `openSession` for an ongoing checkout, including a previous day’s overnight shift.
 
 The platform administrator UI must use the separate `ws_admin_session` managed by the browser. It is `HttpOnly`; do not copy it into local storage or send it to ordinary endpoints. Deploy the administrator application at the exact configured `ADMIN_ORIGIN`, call `https://api.nthawi.tech/api/v1/platform/...` with `credentials: 'include'`, and send `X-Nthawi-Request: 1` plus the admin page’s `Origin` on writes. Ordinary app requests continue using `APP_ORIGIN` and `ws_session`.
 

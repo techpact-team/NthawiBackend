@@ -6,6 +6,84 @@ import { Tenants, Tx, Workspace } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
 import { Workplaces } from '../src/modules/workforce/workplaces.service'
 import { Schedules } from '../src/modules/schedules/schedules.module'
+import { expectOpenApiResponse } from './openapi-response.helper'
+
+it('reads the current roster for the organisation-local weekday without needing a planned shift', async () => {
+  if (!new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test')) throw Error('Use an isolated *_test database.')
+  const app=await createApp()
+  try {
+    await app.init()
+    const db=app.get(Database), tenants=app.get(Tenants), api=request(app.getHttpServer())
+    const password=randomUUID()
+    const owner=await db.user.create({data:{email:`${randomUUID()}@schedule.test`,fullName:'Roster owner',
+      passwordHash:await hashPassword(password),status:'ACTIVE',emailVerifiedAt:new Date()}})
+    const org=await tenants.create(owner.id,'Roster test'), other=await tenants.create(owner.id,'Other roster')
+    const root=`/api/v1/organisations/${org.slug}`, otherRoot=`/api/v1/organisations/${other.id}`
+    const run=<T>(work:(tx:Tx,c:Workspace)=>Promise<T>)=>tenants.run(owner.id,org.id,work)
+    // At least one of these zones differs from the UTC date at any instant.
+    const [{timezone,date,utcDate}]=await run(tx=>tx.$queryRaw<{timezone:string;date:Date;utcDate:Date}[]>`
+      SELECT zone AS timezone,(now() AT TIME ZONE zone)::date AS date,(now() AT TIME ZONE 'UTC')::date AS "utcDate"
+      FROM unnest(ARRAY['Pacific/Kiritimati','Etc/GMT+12']) AS zone
+      WHERE (now() AT TIME ZONE zone)::date<>(now() AT TIME ZONE 'UTC')::date LIMIT 1`)
+    expect(+date).not.toBe(+utcDate)
+    await run(tx=>tx.organisation.update({where:{id:org.id},data:{timezone}}))
+    const today=date.toISOString().slice(0,10), weekday=date.getUTCDay(), utcWeekday=utcDate.getUTCDay()
+    const headers={Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1'}
+    const login=async(email:string)=>{
+      const result=await api.post('/api/v1/auth/login').set(headers).send({email,password}).expect(200)
+      return {...headers,Cookie:result.headers['set-cookie'][0].split(';')[0]}
+    }
+    const employer=await login(owner.email)
+    const hours={name:'Office hours',days:[weekday,utcWeekday],startTime:'08:00',endTime:'17:00',graceMinutes:10,breakMinutes:30}
+    const schedule=(await api.post(`${root}/schedules`).set(employer).send(hours).expect(201)).body
+    expectOpenApiResponse('SchedulesController_create',201,schedule)
+    const foreign=(await api.post(`${otherRoot}/schedules`).set(employer).send(hours).expect(201)).body
+    const employee={email:`${randomUUID()}@schedule.test`,fullName:'Roster employee',employeeCode:'ROSTER-1',position:'Staff',role:'employee'}
+    await db.user.create({data:{email:employee.email,fullName:employee.fullName,passwordHash:owner.passwordHash,
+      status:'ACTIVE',emailVerifiedAt:new Date()}})
+    await api.post(`${root}/employees`).set(employer).send({...employee,scheduleId:foreign.id}).expect(404)
+    const saved=(await api.post(`${root}/employees`).set(employer).send({...employee,scheduleId:schedule.id}).expect(201)).body
+    expect(saved.scheduleId).toBe(schedule.id)
+    const link=(await api.post(`${root}/employees/${saved.id}/activation-link`).set(employer).expect(201)).body.activationLink
+    await api.post('/api/v1/auth/accept-invitation').set(headers)
+      .send({token:new URL(link).searchParams.get('token'),password}).expect(204)
+    const worker=await login(employee.email)
+    const context=async()=>{
+      const {body}=await api.get(`${root}/attendance/me/today`).set(worker).expect(200)
+      expectOpenApiResponse('AttendanceController_context',200,body)
+      expect(body).toMatchObject({date:today,organisation:{timezone},workplace:null,records:[],openSession:null})
+      return body
+    }
+    expect(await context()).toMatchObject({employee:{id:saved.id,scheduleId:schedule.id},schedule:{id:schedule.id,name:hours.name},
+      scheduleDay:{dayOfWeek:weekday,isRestDay:false,startTime:'08:00',endTime:'17:00',endsNextDay:false}})
+    await api.get(`${otherRoot}/attendance/me/today`).set(worker).expect(403)
+    await api.get(`${otherRoot}/schedules`).set(worker).expect(403)
+    await api.delete(`${root}/schedules/${schedule.id}`).set(employer).expect(409)
+
+    const override={dayOfWeek:weekday,startTime:'21:30',endTime:'05:15',breakMinutes:15}
+    for (const dayOverrides of [[override,override],[{...override,dayOfWeek:(weekday+3)%7}],[null],
+      [{...override,endTime:'21:40'}]]) {
+      await api.put(`${root}/schedules/${schedule.id}`).set(employer).send({...hours,dayOverrides}).expect(400)
+    }
+    expect((await context()).schedule.version).toBe(schedule.version)
+    await api.put(`${root}/schedules/${schedule.id}`).set(employer)
+      .send({...hours,name:'Updated roster',startTime:'09:00',endTime:'14:00',dayOverrides:[override]}).expect(200)
+    expect(await context()).toMatchObject({schedule:{name:'Updated roster',workingDays:expect.arrayContaining([
+      {dayOfWeek:utcWeekday,startTime:'09:00',endTime:'14:00',endsNextDay:false,breakMinutes:30},
+      {dayOfWeek:weekday,startTime:'21:30',endTime:'05:15',endsNextDay:true,breakMinutes:15},
+    ])},scheduleDay:{dayOfWeek:weekday,isRestDay:false,startTime:'21:30',endTime:'05:15',endsNextDay:true}})
+    const restDay={dayOfWeek:weekday,isRestDay:true,startTime:null,endTime:null,endsNextDay:false}
+    await run(tx=>tx.scheduleDay.updateMany({where:{scheduleId:schedule.id,dayOfWeek:weekday},data:{isWorkingDay:false}}))
+    expect(await context()).toMatchObject({schedule:{days:[utcWeekday]},scheduleDay:restDay})
+    await api.put(`${root}/schedules/${schedule.id}`).set(employer).send({...hours,days:[utcWeekday]}).expect(200)
+    expect(await context()).toMatchObject({schedule:{id:schedule.id},scheduleDay:restDay})
+
+    await run(tx=>tx.workSchedule.update({where:{id:schedule.id},data:{status:'ARCHIVED'}}))
+    expect(await context()).toMatchObject({employee:{scheduleId:schedule.id},schedule:null,scheduleDay:null})
+    await api.put(`${root}/employees/${saved.id}`).set(employer).send({...employee,scheduleId:null}).expect(200)
+    expect(await context()).toMatchObject({employee:{scheduleId:null},schedule:null,scheduleDay:null})
+  } finally { await app.close() }
+},60_000)
 
 it('serves employee context and history from the same scoped records used by reports and CSV', async () => {
   if (!new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test')) throw Error('Use an isolated *_test database.')

@@ -5,7 +5,9 @@ import { createApp } from '../src/http'
 import { digest } from '../src/common/secrets'
 import { Database } from '../src/database/database.module'
 import { Tenants, Tx, Workspace } from '../src/database/tenant'
+import { hashPassword } from '../src/modules/auth/auth.service'
 import { Workplaces } from '../src/modules/workforce/workplaces.service'
+import { expectOpenApiResponse } from './openapi-response.helper'
 import { assertion, registration } from './webauthn-fixture'
 
 describe('supervised attendance device lifecycle',()=>{
@@ -77,6 +79,33 @@ describe('supervised attendance device lifecycle',()=>{
     expect(await run(tx=>tx.deviceRegistration.count({where:{employeeId:id,cancelledAt:null}}))).toBe(0)
   },30_000)
 
+  it('lets an invited employee redeem their employer-issued code only after activation',async()=>{
+    const {org,owner,send}=await fixture()
+    const api=request(app.getHttpServer()), origin=process.env.APP_ORIGIN!
+    const headers={Origin:origin,'X-Nthawi-Request':'1'}
+    const ownerHeaders={...headers,Cookie:owner.cookie}
+    const employee={email:`${randomUUID()}@device-invite.test`,fullName:'Invited employee',employeeCode:'ONBOARD',position:'Staff',role:'employee'}
+    const password=randomUUID()
+    await db.user.create({data:{email:employee.email,fullName:employee.fullName,passwordHash:await hashPassword(password),
+      status:'ACTIVE',emailVerifiedAt:new Date()}})
+    const root=`/api/v1/organisations/${org.id}`
+    const saved=(await api.post(`${root}/employees`).set(ownerHeaders).send(employee).expect(201)).body
+    const {registrationCode}=(await send('post',`/employees/${saved.id}/registration-code`,owner,{identityVerified:true}).expect(201)).body
+    const link=(await api.post(`${root}/employees/${saved.id}/activation-link`).set(ownerHeaders).expect(201)).body.activationLink
+    const token=new URL(link).searchParams.get('token')
+    const preview=(await api.post('/api/v1/auth/invitation').set(headers).send({token}).expect(200)).body
+    expect(preview).toMatchObject({organisationId:org.id,attendanceSetupPending:true,attendanceSecurity:'required'})
+    expectOpenApiResponse('InvitationController_preview',200,preview)
+    const login=await api.post('/api/v1/auth/login').set(headers).send({email:employee.email,password}).expect(200)
+    const cookie=login.headers['set-cookie'][0].split(';')[0]
+    const start=()=>api.post(`${root}/attendance/security/registration/options`)
+      .set({...headers,Cookie:cookie}).send({registrationCode})
+    await start().expect(403)
+    await api.post('/api/v1/auth/accept-invitation').set(headers).send({token,password}).expect(204)
+    await start().expect(201)
+    expect((await start().expect(403)).body.error.code).toBe('INVALID_REGISTRATION_CODE')
+  },30_000)
+
   it('scopes the grant, enforces expiry, cancellation, recent login and the per-account guess budget',async()=>{
     const {run,org,owner,worker,manager,employee,send,path,issue,start}=await fixture()
     const expired=randomBytes(16).toString('base64url')
@@ -112,6 +141,67 @@ describe('supervised attendance device lifecycle',()=>{
     expect((await start(live).expect(429)).body.error.code).toBe('RATE_LIMITED')
     expect(await run(tx=>tx.auditLog.count({where:{action:'credential.denied.start.RATE_LIMITED',resourceId:employee.id}}))).toBe(1)
   },30_000)
+
+  it('reports readiness across login, an abandoned ceremony, approval, revocation and replacement',async()=>{
+    const {run,org,worker,owner,manager,employee,send,issue,start,approve}=await fixture()
+    const api=request(app.getHttpServer()), origin=process.env.APP_ORIGIN!
+    const headers={Origin:origin,'X-Nthawi-Request':'1'}
+    const password=randomUUID()
+    await db.user.update({where:{id:worker.userId},data:{passwordHash:await hashPassword(password),emailVerifiedAt:new Date()}})
+    const login=async()=>{
+      const result=await api.post('/api/v1/auth/login').set(headers).send({email:worker.email,password}).expect(200)
+      return {...worker,cookie:result.headers['set-cookie'][0].split(';')[0] as string}
+    }
+    const root=`/api/v1/organisations/${org.id}/attendance`
+    let actor=worker
+    const ready=async(state:string,attendanceReady=false,approvedAttendanceDeviceId:string|null=null)=>{
+      const result=await api.get(`${root}/me/today`).set('Cookie',actor.cookie).expect(200)
+      expect(result.body.employee).toMatchObject({attendanceRegistrationState:state,attendanceReady,approvedAttendanceDeviceId})
+    }
+    await api.get(`${root}/me/today`).expect(401)
+    await ready('not_registered')
+    const code=await issue()
+    await ready('pending_registration')
+    const abandoned=(await start(code).expect(201)).body
+    expectOpenApiResponse('AttendanceSecurityController_start',201,abandoned)
+    await ready('pending_registration')
+    await api.post('/api/v1/auth/logout').set({...headers,Cookie:actor.cookie}).expect(204)
+    actor=await login()
+    await ready('not_registered')
+    const finish=(challenge:string)=>send('post','/registration',actor,registration(challenge,origin,new URL(origin).hostname).input)
+    const invalid=await finish(abandoned.challenge).expect(403)
+    expect(invalid.body.error).toMatchObject({code:'REGISTRATION_CHALLENGE_INVALID',message:expect.stringContaining('fresh code')})
+    expectOpenApiResponse('AttendanceSecurityController_finish',403,invalid.body)
+    expect((await start(code,actor).expect(403)).body.error.code).toBe('INVALID_REGISTRATION_CODE')
+
+    const options=(await start(await issue(),actor).expect(201)).body
+    const pending=(await finish(options.challenge).expect(201)).body
+    expectOpenApiResponse('AttendanceSecurityController_finish',201,pending)
+    await ready('pending_approval')
+    expect((await send('get','/me',actor).expect(200)).body).toEqual([pending])
+    expect((await send('get','/me',manager).expect(200)).body).toEqual([])
+    await send('get','/credentials',actor).expect(403)
+    await send('post',`/credentials/${pending.id}/review`,actor,{decision:'approve'}).expect(403)
+    const foreign=await tenants.create(owner.userId,'Unrelated device tenant')
+    await api.get(`/api/v1/organisations/${foreign.id}/attendance/security/me`).set('Cookie',actor.cookie).expect(403)
+    await api.post(`/api/v1/organisations/${foreign.id}/attendance/security/credentials/${pending.id}/review`)
+      .set({...headers,Cookie:owner.cookie}).send({decision:'approve'}).expect(404)
+
+    await approve(pending.id).expect(201)
+    actor=await login()
+    await ready('registered_and_approved',true,pending.attendanceDeviceId)
+    expect((await run(tx=>tx.personalCredential.findUniqueOrThrow({where:{id:pending.id}}))).employeeId).toBe(employee.id)
+    await send('post',`/credentials/${pending.id}/review`,owner,{decision:'revoke',reason:'lost'}).expect(201)
+    await ready('revoked')
+    await send('post','/replacement-requests',actor).expect(204)
+    await ready('replacement_required')
+    const replacementOptions=(await start(await issue(),actor).expect(201)).body
+    const replacement=(await finish(replacementOptions.challenge).expect(201)).body
+    await ready('pending_approval')
+    await approve(replacement.id).expect(201)
+    await ready('registered_and_approved',true,replacement.attendanceDeviceId)
+    expect(replacement.attendanceDeviceId).not.toBe(pending.attendanceDeviceId)
+  },60_000)
 
   it('requires explicit supervisor delegation and prevents self-approval and approval of legacy pending keys',async()=>{
     const {run,org,owner,manager,supervisor,employee,send,path,issue,approve}=await fixture()

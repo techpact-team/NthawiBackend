@@ -14,8 +14,11 @@ export async function employeeReadiness(tx:Tx,organisationId:string,employeeIds:
         WHEN keys.reviewable THEN 'pending_approval'
         WHEN EXISTS (SELECT FROM device_registrations g WHERE g.organisation_id=e.organisation_id AND g.employee_id=e.id
           AND g.cancelled_at IS NULL AND g.consumed_at IS NULL AND g.expires_at>statement_timestamp())
-          OR EXISTS (SELECT FROM attendance_challenges ch WHERE ch.organisation_id=e.organisation_id AND ch.employee_id=e.id
-            AND ch.action='REGISTER' AND ch.binding IS NOT NULL AND ch.expires_at>statement_timestamp())
+           OR EXISTS (SELECT FROM attendance_challenges ch JOIN sessions session ON session.id=ch.session_id
+             WHERE ch.organisation_id=e.organisation_id AND ch.employee_id=e.id
+             AND ch.action='REGISTER' AND ch.binding IS NOT NULL AND ch.expires_at>statement_timestamp()
+             AND session.user_id=account.id AND session.audience='ordinary' AND session.revoked_at IS NULL
+             AND session.expires_at>statement_timestamp() AND session.created_at>=statement_timestamp()-interval '5 minutes')
           THEN 'pending_registration'
         WHEN e.replacement_requested_at IS NOT NULL THEN 'replacement_required'
         WHEN keys.usable THEN 'registered_and_approved'

@@ -110,6 +110,7 @@ describe('generated OpenAPI contract completeness', () => {
         scheduleId: { type: 'string', format: 'uuid' },
       },
       AttendanceRecordResponse: { sessionStatus: { type: 'string' }, grossDurationSeconds: { type: 'integer' } },
+      AttendanceScheduleDayResponse: { startTime: { type: 'string' }, endTime: { type: 'string' } },
       AttendanceAttemptListItemResponse: {
         workplaceId: { type: 'string', format: 'uuid' }, rejectionReason: { type: 'string' },
         reason: { type: 'string' }, distanceMeters: { type: 'number' },
@@ -141,6 +142,7 @@ describe('generated OpenAPI contract completeness', () => {
       ['WorkplaceResponse', 'credentials'],
       ['AttendanceContextResponse', 'workplace'],
       ['AttendanceContextResponse', 'schedule'],
+      ['AttendanceContextResponse', 'scheduleDay'],
     ]) {
       const field = componentSchema(saved, schemaName).properties?.[fieldName]
       expect(field?.nullable).toBe(true)
@@ -152,7 +154,7 @@ describe('generated OpenAPI contract completeness', () => {
       const properties = model.properties ?? {}
       for (const [fieldName, field] of Object.entries(properties)) {
         if (field.nullable && field.type === 'object') {
-          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|AttendanceContextResponse\.(workplace|schedule|openSession))$/)
+          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|AttendanceContextResponse\.(workplace|schedule|scheduleDay|openSession))$/)
         }
         if (field.nullable) {
           const optionalNullable = name === 'EmployeeInput' || name === 'CorrectionHistoryItemResponse' && fieldName === 'note' ||
