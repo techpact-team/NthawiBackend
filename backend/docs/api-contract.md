@@ -50,8 +50,10 @@ All routes below are relative to `/api/v1`. Except for public routes noted below
 | `POST /auth/forgot-password` | Public | `202`, with no account-existence disclosure |
 | `POST /auth/reset-password` | Public | `204`; consumes reset token, changes password and revokes sessions |
 | `POST /auth/verify-email` | Public | `204`; consumes activation token and activates account |
-| `POST /auth/invitation` | Public | `200` invitation preview |
-| `POST /auth/accept-invitation` | Public | `204`; accepts invitation and links the membership |
+| `POST /auth/invitation` | Public | `200` invitation preview with `expiresAt`, `validityHours: 48` and `status: "pending"`; preview never consumes the token |
+| `POST /auth/accept-invitation` | Public | `204`; atomically consumes an unexpired invitation and links the membership |
+
+Employee invitations (emailed `M` and owner-shared `S`) use one 48-hour validity measured by the database clock. Preview returns `INVITATION_EXPIRED`, `INVITATION_REVOKED` or `INVITATION_ALREADY_USED` where applicable; it never consumes or rotates the token. Acceptance consumes it atomically under the employee row lock. A resend or identity change revokes the previous pending token and creates exactly one replacement. Email-verification and password-reset tokens use `auth_tokens` with a 30-minute validity, and attendance device registration codes expire after five minutes; none of these is interchangeable with an invitation token.
 
 Registration and recovery endpoints are rate-limited. Activation and password reset tokens are single-use and expire. Authentication errors do not disclose whether an email address exists.
 
@@ -84,8 +86,9 @@ Onboarding steps are `organisation`, `workplace`, `hours`, `employees`, `qr`, an
 | `GET /organisations/{org}/employees/{id}` | Member, employee/workplace scoped | `200` employee detail |
 | `PUT /organisations/{org}/employees/{id}` | Owner | `200` updated profile and assignments |
 | `PATCH /organisations/{org}/employees/{id}/status` | Owner | `200` updated employee status |
-| `POST /organisations/{org}/employees/{id}/invitation` | Owner | `204`; issues invitation and enqueues invitation email |
-| `POST /organisations/{org}/employees/{id}/activation-link` | Owner | `201` shareable, 48-hour activation link |
+| `GET /organisations/{org}/employees/{id}/invitation` | Owner | `200` `InvitationStatusResponse`: state, database-clock expiry, last sending attempt, provider acceptance, sanitised failure reason and `resendPermitted` |
+| `POST /organisations/{org}/employees/{id}/invitation` | Owner | `204`; replaces any pending invitation and enqueues one professional HTML/plain-text email |
+| `POST /organisations/{org}/employees/{id}/activation-link` | Owner | `201` shareable, 48-hour activation link (no email is sent) |
 | `GET /organisations/{org}/schedules` | Member, role scoped | `200` schedule array |
 | `POST /organisations/{org}/schedules` | Owner | `201` created schedule |
 | `PUT /organisations/{org}/schedules/{id}` | Owner | `200` updated schedule |
@@ -244,7 +247,7 @@ Status/code mapping: `400 INVALID_INPUT`, `401 UNAUTHENTICATED` or `SESSION_EXPI
 - Attendance records expose `grossDurationSeconds`. Current report totals sum those gross durations; the API does not return a net-hours field or deduct the planned unpaid break. Earlier contract text describing a break deduction is not implemented by the current response mapper.
 - Open sessions are marked `INCOMPLETE` after scheduled end plus 90 minutes. An incomplete session has no completed gross duration. Attendance summaries count completed gross duration only.
 - Materialized planned shifts preserve their scheduled times and timezone. Shift generation covers the local current day and near-term days (plus the prior date for overnight shifts); the API does not synthesize expected or absent rows for arbitrary older dates that have no materialized shift. Historical reports may therefore omit unplanned past shifts, and the API has no historical roster reconstruction endpoint.
-- Attendance attempt submission is idempotent by `clientRequestId` and payload fingerprint. Payment submission deduplicates by method/reference. Correction creation and invitation issuance do not have an idempotency key: replaying a correction can create another request, and replaying an invitation rotates/reissues a token. Do not automatically retry these writes after an ambiguous timeout without checking current state.
+- Attendance attempt submission is idempotent by `clientRequestId` and payload fingerprint. Payment submission deduplicates by method/reference. Correction creation and explicit invitation resend intentionally create a new record/token; an unrelated employee profile edit no longer reissues the invitation. Mail enqueue is idempotent by `idempotencyKey`, and delivery retries never create a new activation token. Do not automatically retry invitation issuance after an ambiguous timeout without checking `GET .../invitation`.
 - The API has no offline attendance queue endpoint. Any offline draft must remain client-side until the user submits a correction request after reconnecting; it does not become a verified clock event.
 - Lists have fixed caps where stated: audit logs 100, notifications 200. There is no pagination, `fields` error map, specialized report payload by report name, or explicit plan/payment currency-code field.
 

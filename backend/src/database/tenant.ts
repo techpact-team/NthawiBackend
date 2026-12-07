@@ -48,7 +48,7 @@ export class Tenants {
         AND m.status='ACTIVE' AND o.status='ACTIVE' AND u.status='ACTIVE' FOR SHARE OF m,o,u`
       if (!active.length) throw new ForbiddenException()
       return work(tx, { organisationId, membershipId: membership.id, userId, role: active[0].role })
-    }, { timeout: 15_000 })
+    }, { maxWait: 10_000, timeout: 15_000 })
   }
   async provision(tx: Tx, userId: string, email: string, name: string) {
     const id = randomUUID()

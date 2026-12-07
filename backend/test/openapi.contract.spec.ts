@@ -58,7 +58,7 @@ describe('generated OpenAPI contract completeness', () => {
   it('keeps all 84 operations in sync with Nest route metadata', () => {
     const actual = operations(runtime).map(item => item.key)
     const checkedIn = operations(saved).map(item => item.key)
-    expect(actual).toHaveLength(84)
+    expect(actual).toHaveLength(85)
     expect(saved).toEqual(JSON.parse(JSON.stringify(runtime)))
     expect(checkedIn).toEqual(actual)
   })

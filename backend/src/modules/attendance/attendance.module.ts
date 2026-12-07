@@ -6,12 +6,14 @@ import { Tenants, Tx, Workspace } from '../../database/tenant'
 import type { Identity } from '../auth/auth.service'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import { generateShifts } from '../schedules/shifts'
-import { localDate, workplaceScope } from '../workforce/workforcescope'
+import { workplaceScope } from '../workforce/workforcescope'
 import { Employees } from '../workforce/employees.service'
 import { Workplaces } from '../workforce/workplaces.service'
 import { WorkforceModule } from '../workforce/workforce.module'
 import { Schedules, SchedulesModule } from '../schedules/schedules.module'
 import { Attendance, closeMissing, self } from './attendance.service'
+import { statusFields } from './personal-credentials'
+import { timed } from '../../common/timing'
 import { record } from './records'
 import { AttemptInput } from './attempt.dto'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
@@ -49,9 +51,10 @@ async function reportPeriod(tx:Tx,c:Workspace,q:RangeQuery) {
 @Injectable()
 export class Register {
   constructor(private db:Database,private sites:Workplaces,private schedules:Schedules,private employees:Employees) {}
-  async rows(tx:Tx,c:Workspace,q:RangeQuery,personal=false) {
-    const {gte,lt,timezone,serverNow}=await reportPeriod(tx,c,q)
-    const employeeId=personal || c.role==='EMPLOYEE'?(await self(tx,c)).id:q.employeeId
+  async rows(tx:Tx,c:Workspace,q:RangeQuery,personal=false,period?:{gte:Date;lt:Date;timezone:string;serverNow:Date},knownEmployeeId?:string) {
+    if (!period) dates(q)
+    const {gte,lt,timezone,serverNow}=period ?? await reportPeriod(tx,c,q)
+    const employeeId=knownEmployeeId ?? (personal || c.role==='EMPLOYEE'?(await self(tx,c)).id:q.employeeId)
     await generateShifts(tx,c.organisationId,employeeId ?? null)
     const shifts=await tx.plannedShift.findMany({where:{organisationId:c.organisationId,employeeId,workplaceId:q.workplaceId,
       workplace:!personal && c.role==='SUPERVISOR'?await workplaceScope(tx,c):undefined,
@@ -60,11 +63,18 @@ export class Register {
     return shifts.map(s=>({...record(s,s.session,serverNow),reportDate:calendar.format(s.scheduledStartAt)}))
   }
   async context(tx:Tx,c:Workspace) {
-    const day=await localDate(tx,c)
+    // One statement replaces the separate organisation, local-date and clock
+    // round trips that this endpoint used to make.
+    const [meta]=await timed('context_meta',()=>tx.$queryRaw<{
+      day:Date;at:Date;id:string;name:string;slug:string;timezone:string;attendanceSecurity:string}[]>`
+      SELECT (now() AT TIME ZONE timezone)::date AS day, clock_timestamp()::timestamptz(3) AS at,
+        id, name, slug, timezone, attendance_security AS "attendanceSecurity"
+      FROM organisations WHERE id=${c.organisationId}::uuid`)
+    const day=meta.day, clock=meta.at
     const employeeContext={...c,role:'EMPLOYEE'}
-    const [employee]=await this.employees.list(tx,employeeContext,undefined,day)
+    const [employee]=await timed('context_employee',()=>this.employees.list(tx,employeeContext,undefined,day))
     if (!employee) throw new ForbiddenException()
-    const org=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{id:true,name:true,slug:true,timezone:true,attendanceSecurity:true}})
+    const org={id:meta.id,name:meta.name,slug:meta.slug,timezone:meta.timezone,attendanceSecurity:meta.attendanceSecurity}
     const [site]=employee.workplaceId ? await this.sites.list(tx,employeeContext,employee.workplaceId,day) : []
     const [schedule]=employee.scheduleId?await this.schedules.list(tx,employeeContext,employee.scheduleId,day):[]
     const date=day.toISOString().slice(0,10)
@@ -74,12 +84,17 @@ export class Register {
       dayOfWeek,isRestDay:!workingDay,startTime:workingDay?.startTime ?? null,
       endTime:workingDay?.endTime ?? null,endsNextDay:workingDay?.endsNextDay ?? false,
     } : null
-    const [clock]=await tx.$queryRaw<{at:Date}[]>`SELECT clock_timestamp()::timestamptz(3) AS at`
-    const records=await this.rows(tx,c,{from:date,to:date},true)
-    const open=await tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
-      sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock.at-90*60_000)}}},include:{shift:true}})
+    const start=new Date(date)
+    const period={gte:start,lt:new Date(+start+86400_000),timezone:org.timezone,serverNow:clock}
+    const records=await timed('context_records',()=>this.rows(tx,c,{from:date,to:date},true,period,employee.id))
+    const open=await timed('context_open_session',()=>tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
+      sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock-90*60_000)}}},include:{shift:true}}))
+    // Credentials and readiness travel with the context so the clock screen no
+    // longer needs a second tenant transaction to read /attendance/security/me.
+    const credentials=await timed('context_credentials',()=>tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
+      select:statusFields,orderBy:{createdAt:'desc'}}))
     return {employee,workplace:site ?? null,schedule:schedule ?? null,scheduleDay,organisation:{...org,pinLength:5,allowPinEntry:true},
-      date,records,openSession:open?record(open.shift,open,clock.at):null}
+      date,records,credentials,openSession:open?record(open.shift,open,clock):null}
   }
   @Interval(300_000)
   async reconcile() {

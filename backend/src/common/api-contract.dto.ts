@@ -180,10 +180,42 @@ export class InvitationPreviewResponse {
   @ApiProperty() fullName!: string
   @ApiProperty() organisationName!: string
   @ApiProperty({ enum: ['employee', 'supervisor'] }) role!: string
+  @ApiProperty({ type: String, format: 'date-time', description: 'Database-clock expiry instant of this invitation.' }) expiresAt!: Date
+  @ApiProperty({ type: 'integer', description: 'Nominal validity in hours from issuance.' }) validityHours!: number
+  @ApiProperty({ enum: ['pending'], description: 'Preview never consumes the invitation.' }) status!: string
+}
+
+export class InvitationStatusResponse {
+  @ApiProperty({ enum: ['not_invited','pending','accepted','revoked','expired'] }) status!: string
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) expiresAt!: Date | null
+  @ApiProperty({ type: 'integer' }) validityHours!: number
+  @ApiProperty({ type: String, format: 'date-time', nullable: true, description: 'Last queueing or provider attempt for this invitation.' }) lastSendingAttemptAt!: Date | null
+  @ApiProperty({ enum: ['not_sent','queued','sending','temporary_failure','permanent_failure','exhausted','accepted'] }) deliveryStatus!: string
+  @ApiProperty({ type: 'integer' }) attempts!: number
+  @ApiProperty({ description: 'SMTP provider accepted the message. This is not recipient delivery confirmation.' }) providerAccepted!: boolean
+  @ApiProperty({ description: 'Recipient delivery is only reported when a provider delivery event is available; none is configured.' }) confirmedDelivery!: boolean
+  @ApiProperty({ type: String, nullable: true, description: 'Sanitised transport code or SMTP reply, without recipient or message content.' }) failureReason!: string | null
+  @ApiProperty({ description: 'Whether an owner may explicitly issue a replacement invitation.' }) resendPermitted!: boolean
 }
 
 export class ActivationLinkResponse {
   @ApiProperty({ format: 'uri', description: 'Invitation link; valid for 48 hours.' }) activationLink!: string
+}
+
+export class CredentialStatusSummary {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() attendanceDeviceId!: string
+  @ApiProperty({ format: 'uuid' }) organisationId!: string
+  @ApiProperty({ format: 'uuid' }) employeeId!: string
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty() status!: string
+  @ApiProperty() backupEligible!: boolean
+  @ApiProperty() backedUp!: boolean
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) approvedAt!: Date | null
+  @ApiProperty({ type: String, format: 'uuid', nullable: true }) approvedBy!: string | null
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) revokedAt!: Date | null
+  @ApiProperty({ type: String, nullable: true }) revocationReason!: string | null
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) lastVerifiedAt!: Date | null
 }
 
 export class AttendanceEventResponse {
@@ -297,6 +329,8 @@ export class AttendanceContextResponse {
   @ApiProperty({ type: AttendanceScheduleDayResponse, nullable: true, description: 'Current roster hours for date, independent of attendance records. Null without an active schedule.' })
   scheduleDay!: AttendanceScheduleDayResponse | null
   @ApiProperty({ type: AttendanceOrganisationContextResponse }) organisation!: AttendanceOrganisationContextResponse
+  @ApiProperty({ type: [CredentialStatusSummary], description: 'Own personal credential states, newest first. Reading this endpoint is sufficient for onboarding readiness.' })
+  credentials!: CredentialStatusSummary[]
 }
 
 export class CorrectionHistoryItemResponse {

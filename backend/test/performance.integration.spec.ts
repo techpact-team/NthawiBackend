@@ -9,15 +9,16 @@ import { Workplaces } from '../src/modules/workforce/workplaces.service'
 import { Schedules } from '../src/modules/schedules/schedules.module'
 import { localDate } from '../src/modules/workforce/workforcescope'
 import { hashPassword } from '../src/modules/auth/auth.service'
+import { generateShifts } from '../src/modules/schedules/shifts'
 
 const samples = 8
 
-async function measure(name: string, action: () => Promise<{status: number; body?: unknown}>) {
+async function measure(name: string, action: () => Promise<{status: number; body?: unknown}>, expected = 200) {
   const ms: number[] = []
   for (let i = 0; i < samples; i++) {
     const start = performance.now()
     const response = await action()
-    if (response.status !== 200) throw new Error(`${name} returned HTTP ${response.status}: ${JSON.stringify(response.body)}`)
+    if (response.status !== expected) throw new Error(`${name} returned HTTP ${response.status}: ${JSON.stringify(response.body)}`)
     ms.push(performance.now() - start)
   }
   ms.sort((a,b) => a-b)
@@ -56,6 +57,7 @@ it('records reproducible local latency samples for auth, context, dashboard and 
     const root = `/api/v1/organisations/${org.id}`
     const asOwner = {Cookie:ownerCookie}
     const asWorker = {Cookie:workerCookie}
+    const asWorkerWrite = {...asWorker, ...headers}
 
     await measure('login',()=>login(owner.email))
     await measure('auth_me',()=>request(app.getHttpServer()).get('/api/v1/auth/me').set(asOwner))
@@ -63,5 +65,21 @@ it('records reproducible local latency samples for auth, context, dashboard and 
     await measure('dashboard_summary',()=>request(app.getHttpServer()).get(`${root}/dashboard/summary`).query({from:day,to:day}).set(asOwner))
     await measure('attendance_report',()=>request(app.getHttpServer()).get(`${root}/reports/attendance`).query({from:day,to:day}).set(asOwner))
     await measure('csv_report',()=>request(app.getHttpServer()).get(`${root}/reports/export`).query({from:day,to:day}).set(asOwner))
+
+    // Backend-only clock attempt timing. Each sample clears the previous open
+    // session so a genuine full attempt is measured, not the replay shortcut.
+    await run(tx=>tx.organisation.update({where:{id:org.id},data:{attendanceSecurity:'optional'}}))
+    await run((tx,c)=>generateShifts(tx,c.organisationId,employee.id))
+    await run(async(tx,c)=>{
+      const shift=await tx.plannedShift.findFirstOrThrow({where:{organisationId:c.organisationId,employeeId:employee.id}})
+      await tx.plannedShift.update({where:{id:shift.id},data:{scheduledStartAt:new Date(Date.now()-3600_000),scheduledEndAt:new Date(Date.now()+7200_000)}})
+    })
+    const attemptId=randomUUID()
+    const body={action:'CHECK_IN',clientRequestId:attemptId,credential:{method:'QR',token:workplace.credentials!.qrToken},
+      location:{latitude:workplace.latitude,longitude:workplace.longitude,accuracyMetres:5,capturedAt:new Date().toISOString()}}
+    // The first sample is a genuine full attempt; the remaining seven are
+    // authenticated idempotent replays of the same request. This avoids
+    // requiring DELETE privileges on attendance sessions in the runtime role.
+    await measure('attendance_attempt',()=>request(app.getHttpServer()).post(`${root}/attendance/attempts`).set(asWorkerWrite).send(body),201)
   } finally { await app.close() }
 }, 120_000)

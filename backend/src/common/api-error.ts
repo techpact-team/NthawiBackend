@@ -15,6 +15,10 @@ const errors = {
   CREDENTIAL_STATE_CONFLICT: [409, 'This credential cannot be reviewed in its current state.'],
   WORKPLACE_VERIFICATION_FAILED: [403, 'Workplace QR or PIN verification failed.'],
   STALE_LOCATION: [400, 'Capture a fresh location.'],
+  INVITATION_EXPIRED: [400, 'This invitation has expired. Ask your employer to send a new one.'],
+  INVITATION_INVALID: [400, 'This invitation link is not valid.'],
+  INVITATION_REVOKED: [409, 'This invitation was replaced. Use the newest invitation or ask your employer to resend it.'],
+  INVITATION_ALREADY_USED: [409, 'This invitation has already been used. Sign in instead.'],
   RATE_LIMITED: [429, 'Too many attempts. Try again later.'],
 } as const
 export const securityErrorCodes=Object.keys(errors)

@@ -85,9 +85,20 @@ model PlatformAdmin {
 model AuthMail {
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ciphertext String
+  kind String @default("auth")
+  organisationId String? @map("organisation_id") @db.Uuid
+  invitationId String? @map("invitation_id") @db.Uuid
+  idempotencyKey String? @unique @map("idempotency_key")
+  status String @default("queued")
+  providerMessageId String? @map("provider_message_id")
+  lastError String? @map("last_error")
   attempts Int @default(0)
   availableAt DateTime @default(now()) @map("available_at") @db.Timestamptz(3)
+  sentAt DateTime? @map("sent_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
   @@index([availableAt])
+  @@index([status, availableAt])
+  @@index([organisationId, invitationId])
   @@map("auth_mail")
 }
 
@@ -291,6 +302,10 @@ model Invitation {
   acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
   revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastSentAt DateTime? @map("last_sent_at") @db.Timestamptz(3)
+  deliveryStatus String @default("not_sent") @map("delivery_status")
+  lastFailureReason String? @map("last_failure_reason")
+  providerMessageId String? @map("provider_message_id")
   @@index([organisationId,employeeId])
   @@map("invitations")
 }
@@ -354,6 +369,7 @@ model PlannedShift {
   @@unique([organisationId,employeeId,workDate])
   @@unique([organisationId,employeeId,workplaceId,id])
   @@index([organisationId,workplaceId,workDate])
+  @@index([organisationId,employeeId,workplaceId,scheduledStartAt])
   @@map("planned_shifts")
 }
 
@@ -385,6 +401,7 @@ model AttendanceAttempt {
   @@unique([organisationId,employeeId,clientRequestId])
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
   @@index([organisationId,serverReceivedAt])
+  @@index([organisationId,employeeId,serverReceivedAt])
   @@map("attendance_attempts")
 }
 
@@ -407,6 +424,7 @@ model PersonalCredential {
   revocationReason String? @map("revocation_reason")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@unique([organisationId,employeeId,id])
+  @@index([organisationId,employeeId,createdAt])
   @@map("personal_credentials")
 }
 
@@ -459,6 +477,7 @@ model AttendanceSession {
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId],map:"one_session_per_shift")
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
   @@index([organisationId,workDate,sessionStatus])
+  @@index([organisationId,employeeId,plannedShiftId])
   @@map("attendance_sessions")
 }
 model AttendanceEvent {

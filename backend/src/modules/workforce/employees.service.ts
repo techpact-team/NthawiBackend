@@ -38,9 +38,11 @@ export class Employees {
     requireRole(c,'OWNER')
     const {workplaceId,scheduleId,...data} = input
     let e: Employee
+    let previous: Employee | undefined
     if (id) {
       await tx.$queryRaw`SELECT id FROM employees WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid FOR UPDATE`
       const old = await tx.employee.findFirstOrThrow({where:{organisationId:c.organisationId,id}})
+      previous = old
       if (old.membershipId && old.email!==data.email) throw new ConflictException()
       if (old.email!==data.email) await cancelRegistration(tx,c,id)
       e=await tx.employee.update({where:{id},data})
@@ -65,7 +67,9 @@ export class Employees {
       await tx.supervisorWorkplace.deleteMany({where:{organisationId:c.organisationId,membershipId:e.membershipId}})
       if (e.role==='supervisor' && workplaceId) await tx.supervisorWorkplace.create({data:{organisationId:c.organisationId,membershipId:e.membershipId,workplaceId}})
     }
-    if (e.status==='invited') await this.invitations.issue(tx,e)
+    // Only an identity change replaces a live invitation. An unrelated profile
+    // or schedule edit must not silently invalidate a link already emailed.
+    if (e.status==='invited' && (!previous || previous.email!==e.email || previous.role!==e.role)) await this.invitations.issue(tx,e)
     await audit(tx,c,id?'employee.updated':'employee.invited',e.id)
     return (await this.list(tx,c,e.id))[0]
   }

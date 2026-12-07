@@ -5,8 +5,9 @@ import { audit, Tx, Workspace } from '../../database/tenant'
 import { requestFingerprint } from './attendance-payload'
 import { freshCapture, validWorkplaceBoundary } from '../../common/location'
 import { generateShifts } from '../schedules/shifts'
-import { credentialRejection, credentialWorkplace } from './credentials'
+import { credentialRejection, resolveWorkplace, workplaceExists } from './credentials'
 import { effective } from '../workforce/workforcescope'
+import { timed } from '../../common/timing'
 import { AttemptInput } from './attempt.dto'
 import { arrival, departure, geofence } from './policy'
 import { record } from './records'
@@ -53,22 +54,25 @@ export class Attendance {
     const {action,credential,clientRequestId,location}=input
     if (credential.method==='QR' ? credential.pin!==undefined || credential.workplaceId!==undefined : credential.token!==undefined) throw new BadRequestException()
     const org=c.organisationId, method=credential.method
-    const [employee] = await tx.$queryRaw<(Pick<Employee, 'id' | 'employmentStartDate' | 'employmentEndDate'> & {policy:string})[]>`
-      SELECT e.id, e.employment_start_date AS "employmentStartDate", e.employment_end_date AS "employmentEndDate", o.attendance_security AS policy
+    // One locked statement supplies the employee, the policy and the database
+    // instant used for every subsequent decision and receipt.
+    const [employee] = await tx.$queryRaw<(Pick<Employee, 'id' | 'employmentStartDate' | 'employmentEndDate'> & {policy:string; at:Date})[]>`
+      SELECT e.id, e.employment_start_date AS "employmentStartDate", e.employment_end_date AS "employmentEndDate",
+        o.attendance_security AS policy, clock_timestamp()::timestamptz(3) AS at
       FROM employees e JOIN organisations o ON o.id=e.organisation_id
       WHERE e.organisation_id=${org}::uuid AND e.membership_id=${c.membershipId}::uuid AND e.status='active'
       FOR UPDATE OF e FOR SHARE OF o`
     if (!employee) throw new ForbiddenException()
     const emp = employee.id
+    const at = employee.at
     const proof=input.assertion
     const fingerprint=requestFingerprint(input)
-    const previous=await tx.attendanceAttempt.findUnique({where:{organisationId_employeeId_clientRequestId:{organisationId:org,employeeId:emp,clientRequestId}},
-      select:{requestFingerprint:true,receipt:true}})
+    const previous=await timed('idempotency',()=>tx.attendanceAttempt.findUnique({where:{organisationId_employeeId_clientRequestId:{organisationId:org,employeeId:emp,clientRequestId}},
+      select:{requestFingerprint:true,receipt:true}}))
     if(previous) {
       if(previous.requestFingerprint!==fingerprint) throw new ConflictException()
       return previous.receipt
     }
-    const [{at}]=await tx.$queryRaw<{at:Date}[]>`SELECT clock_timestamp()::timestamptz(3) AS at`
     const attemptId=randomUUID()
     let workplace:VerificationSite|null=null,shift:PlannedShift|null=null,distance:number|null=null
     const credentialAudit:{version?:number}={}
@@ -83,30 +87,34 @@ export class Attendance {
     }
     const reject=(code:string,result='REJECTED',detail?:string)=>persist(result,{success:false,attemptId,clientRequestId,verificationStatus:result,
       error:{code,message:rejectionMessage(code),...(detail && {detail}),canRetry:!['invalid_workplace_configuration','credential_pending','credential_revoked'].includes(code),canRequestCorrection:true}},code)
-    // Lock the site before reading its policy or active credential: rotation and
-    // relocation cannot race a verified receipt. PIN lookup never searches a directory.
-    const siteId=await credentialWorkplace(tx,org,credential)
-    if(!siteId) return reject('invalid_qr')
-    const [site]=await tx.$queryRaw<VerificationSite[]>`
-      SELECT id, name, timezone, latitude, longitude, radius_metres AS "radiusMeters",
-             max_accuracy_metres AS "maxAccuracyMetres", policy_version AS "policyVersion"
-      FROM workplaces
-      WHERE id=${siteId}::uuid AND organisation_id=${org}::uuid AND status='active'
-      FOR SHARE`
-    if(!site) return reject('workplace_not_assigned')
+    // The open check-in is locked before the site read: reconciliation closes
+    // stale sessions independently of the employee row lock.
+    const open=action==='CHECK_OUT' ? await timed('open_session_lock',()=>lockOpenSession(tx,org,emp)) : null
+    // One locked statement resolves QR/PIN credential, site policy and current
+    // assignment. Rotation and relocation cannot race a verified receipt.
+    const site=await timed('workplace_resolution',()=>resolveWorkplace(tx,org,emp,credential,at))
+    if(!site) {
+      if (credential.method==='PIN' && await workplaceExists(tx,org,credential.workplaceId!)) return reject('invalid_workplace_configuration','REVIEW_REQUIRED')
+      return reject(credential.method==='QR'?'invalid_qr':'workplace_not_assigned')
+    }
     workplace=site
-    const day=new Date(at.toLocaleDateString('en-CA',{timeZone:site.timezone})+'T00:00:00Z')
-    const open=action==='CHECK_OUT' ? await lockOpenSession(tx,org,emp) : null
-    const assignedDay=action==='CHECK_OUT' && open?open.workDate:day
-    if (!await tx.employeeWorkplace.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,...effective(assignedDay)}})) return reject('workplace_not_assigned')
+    const assignedDay=action==='CHECK_OUT' && open?open.workDate:site.day
+    const assigned=assignedDay.getTime()===site.day.getTime() ? site.assigned : !!(await timed('assignment',()=>
+      tx.employeeWorkplace.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,...effective(assignedDay)},select:{id:true}})))
+    if (!assigned) return reject('workplace_not_assigned')
     if(employee.employmentStartDate>assignedDay || (employee.employmentEndDate && employee.employmentEndDate<assignedDay)) return reject('employment_inactive')
-    const active=await tx.workplaceCredential.findFirst({where:{organisationId:org,workplaceId:site.id,status:'ACTIVE'},
-      select:{credentialVersion:true,qrTokenDigest:true,pinHash:true}})
-    if(!active) return reject('invalid_workplace_configuration','REVIEW_REQUIRED')
-    credentialAudit.version=active.credentialVersion
-    const rejectedCredential=await credentialRejection(tx,org,emp,credential,active,at)
-    if(rejectedCredential) return reject(rejectedCredential)
-    const personal=await verifyAttendance(tx,c,emp,sessionId,input,proof,employee.policy,site.id)
+    credentialAudit.version=site.credentialVersion
+    // A WebAuthn assertion was issued only after QR/PIN validation and is bound
+    // to this exact credential and location, so re-running the PIN hash would
+    // duplicate work and further password-guessing counters. Optional-policy
+    // attempts without an assertion still validate the credential here.
+    let personal:{id?:string;error?:string;detail?:string}={}
+    personal=await timed('webauthn',()=>verifyAttendance(tx,c,emp,sessionId,input,proof,employee.policy,site.id))
+    if (!proof && !personal.error) {
+      const rejectedCredential=await timed('workplace_credential',()=>credentialRejection(tx,org,emp,credential,
+        {credentialVersion:site.credentialVersion,qrTokenDigest:site.qrTokenDigest,pinHash:site.pinHash},at))
+      if(rejectedCredential) return reject(rejectedCredential)
+    }
     if(personal.error) {
       const receipt=await reject(personal.error,'REJECTED',personal.detail)
       await audit(tx,c,`credential.clock_denied.${personal.detail ?? personal.error}`,attemptId)
@@ -118,18 +126,22 @@ export class Attendance {
       return receipt
     }
     personalCredential.id=personal.id
-    await generateShifts(tx,org,emp)
-    await closeMissing(tx,org,emp)
+    await timed('shift_materialisation',async()=>{
+      await generateShifts(tx,org,emp)
+      // Stale open sessions can only affect a check-out. Check-in already has
+      // its own duplicate guard and does not need the reconciliation update.
+      if (action==='CHECK_OUT') await closeMissing(tx,org,emp)
+    })
     if(action==='CHECK_IN') {
-      shift=await tx.plannedShift.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,status:'PLANNED',
-        scheduledEndAt:{gt:at},scheduledStartAt:{lte:new Date(at.getTime()+2*3600_000)}},orderBy:{scheduledStartAt:'asc'}})
+      shift=await timed('shift_selection',()=>tx.plannedShift.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,status:'PLANNED',
+        scheduledEndAt:{gt:at},scheduledStartAt:{lte:new Date(at.getTime()+2*3600_000)}},orderBy:{scheduledStartAt:'asc'}}))
     } else if(open && open.workplaceId===site.id && open.shift.scheduledEndAt.getTime()+90*60_000>=at.getTime()) shift=open.shift
     if(!shift) return reject(action==='CHECK_OUT'?'no_open_check_in':'no_eligible_shift')
     if(!validWorkplaceBoundary(site)) return reject('invalid_workplace_configuration','REVIEW_REQUIRED')
     if(!freshCapture(location.capturedAt,at)) return reject('stale_location','REVIEW_REQUIRED')
-    const [geo]=await tx.$queryRaw<{distance:number}[]>`SELECT ST_Distance(
+    const [geo]=await timed('postgis_distance',()=>tx.$queryRaw<{distance:number}[]>`SELECT ST_Distance(
       ST_SetSRID(ST_MakePoint(${location.longitude},${location.latitude}),4326)::geography,
-      ST_SetSRID(ST_MakePoint(${site.longitude},${site.latitude}),4326)::geography) AS distance`
+      ST_SetSRID(ST_MakePoint(${site.longitude},${site.latitude}),4326)::geography) AS distance`)
     distance=geo.distance
     const decision=geofence(distance,location.accuracyMetres,site.radiusMeters,site.maxAccuracyMetres)
     if(decision.status!=='ACCEPTED') return reject(decision.code,decision.status,decision.detail)

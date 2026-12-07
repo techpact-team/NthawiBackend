@@ -9,8 +9,9 @@ import type { AssertionInput, CredentialDecision, RegistrationInput } from './pe
 import type { AssertionRequest } from './attempt.dto'
 import { lockEmployee, supervisedEmployee } from './device-registration'
 import { attendanceBinding } from './attendance-payload'
-import { credentialRejection, credentialWorkplace } from './credentials'
+import { credentialRejection, resolveWorkplace } from './credentials'
 import { effective } from '../workforce/workforcescope'
+import { timed } from '../../common/timing'
 
 export const statusFields={id:true,attendanceDeviceId:true,organisationId:true,employeeId:true,createdAt:true,status:true,backupEligible:true,backedUp:true,
   approvedAt:true,approvedBy:true,revokedAt:true,revocationReason:true,lastVerifiedAt:true} as const
@@ -113,20 +114,19 @@ export async function assertionOptions(tx:Tx,c:Workspace,employeeId:string,sessi
   if (credential.method==='QR' ? credential.pin!==undefined || credential.workplaceId!==undefined : credential.token!==undefined) throw new BadRequestException()
   const employee=await lockEmployee(tx,c,employeeId)
   if (employee.membershipId!==c.membershipId || employee.status!=='active') throw new ForbiddenException()
-  const site=await credentialWorkplace(tx,c.organisationId,credential)
+  const at=new Date()
+  const site=await timed('challenge_workplace_resolution',()=>resolveWorkplace(tx,c.organisationId,employeeId,credential,at))
   if (!site) throw new ApiError('WORKPLACE_VERIFICATION_FAILED')
-  const active=await tx.workplaceCredential.findFirst({where:{organisationId:c.organisationId,workplaceId:site,status:'ACTIVE',
-    workplace:{status:'active'}},select:{qrTokenDigest:true,pinHash:true,credentialVersion:true,workplace:{select:{timezone:true}}}})
-  if (!active) throw new ApiError('WORKPLACE_VERIFICATION_FAILED')
   const open=input.action==='CHECK_OUT' && await tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,
     employeeId,sessionStatus:'OPEN'},select:{workDate:true}})
-  const day=open ? open.workDate : new Date(new Date().toLocaleDateString('en-CA',{timeZone:active.workplace.timezone})+'T00:00:00Z')
-  const assigned=await tx.employeeWorkplace.findFirst({where:{organisationId:c.organisationId,employeeId,workplaceId:site,...effective(day)},select:{id:true}})
+  const day=open ? open.workDate : site.day
+  const assigned=day.getTime()===site.day.getTime() ? site.assigned : !!(await tx.employeeWorkplace.findFirst({
+    where:{organisationId:c.organisationId,employeeId,workplaceId:site.id,...effective(day)},select:{id:true}}))
   if (!assigned) throw new ApiError('WORKPLACE_VERIFICATION_FAILED')
-  const rejected=await credentialRejection(tx,c.organisationId,employeeId,credential,active,new Date())
+  const rejected=await timed('challenge_credential',()=>credentialRejection(tx,c.organisationId,employeeId,credential,site,at))
   // Return so that the PIN failure counter commits.
   if (rejected) return new ApiError(rejected==='rate_limited'?'RATE_LIMITED':'WORKPLACE_VERIFICATION_FAILED')
-  if (!freshCapture(location.capturedAt,new Date())) throw new ApiError('STALE_LOCATION')
+  if (!freshCapture(location.capturedAt,at)) throw new ApiError('STALE_LOCATION')
   const keys=await tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId},orderBy:{createdAt:'desc'},
     select:{credentialId:true,status:true,backupEligible:true}})
   const {attendanceSecurity}=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true}})
@@ -137,7 +137,7 @@ export async function assertionOptions(tx:Tx,c:Workspace,employeeId:string,sessi
     if(keys[0]?.status==='revoked') throw new ApiError('CREDENTIAL_REVOKED')
     throw new ApiError('ATTENDANCE_VERIFICATION_FAILED')
   }
-  return {challenge:await issue(tx,c,employeeId,sessionId,input.action,input.clientRequestId,attendanceBinding(input,site)),timeout,rpId:relyingParty().expectedRPID,
+  return {challenge:await issue(tx,c,employeeId,sessionId,input.action,input.clientRequestId,attendanceBinding(input,site.id)),timeout,rpId:relyingParty().expectedRPID,
     userVerification:'required',allowCredentials:allowed.map(descriptor)}
 }
 
