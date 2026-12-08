@@ -53,7 +53,7 @@ All routes below are relative to `/api/v1`. Except for public routes noted below
 | `POST /auth/invitation` | Public | `200` invitation preview with `expiresAt`, `validityHours: 48` and `status: "pending"`; preview never consumes the token |
 | `POST /auth/accept-invitation` | Public | `204`; atomically consumes an unexpired invitation and links the membership |
 
-Employee invitations (emailed `M` and owner-shared `S`) use one 48-hour validity measured by the database clock. Preview returns `INVITATION_EXPIRED`, `INVITATION_REVOKED` or `INVITATION_ALREADY_USED` where applicable; it never consumes or rotates the token. Acceptance consumes it atomically under the employee row lock. A resend or identity change revokes the previous pending token and creates exactly one replacement. Email-verification and password-reset tokens use `auth_tokens` with a 30-minute validity, and attendance device registration codes expire after five minutes; none of these is interchangeable with an invitation token.
+Employee invitations (emailed `M` and owner-shared `S`) use one 48-hour validity measured by the database clock. Preview returns `INVITATION_EXPIRED`, `INVITATION_REVOKED` or `INVITATION_ALREADY_USED` where applicable; it never consumes or rotates the token. Generating a shareable activation link preserves existing valid invitations, while explicit resend, email/role change, deactivation or successful acceptance revokes previous outstanding invitations. Acceptance consumes the presented token atomically under the employee row lock. Email-verification and password-reset tokens use `auth_tokens` with a 30-minute validity, and attendance device registration codes expire after five minutes; none of these is interchangeable with an invitation token.
 
 Registration and recovery endpoints are rate-limited. Activation and password reset tokens are single-use and expire. Authentication errors do not disclose whether an email address exists.
 
@@ -88,7 +88,7 @@ Onboarding steps are `organisation`, `workplace`, `hours`, `employees`, `qr`, an
 | `PATCH /organisations/{org}/employees/{id}/status` | Owner | `200` updated employee status |
 | `GET /organisations/{org}/employees/{id}/invitation` | Owner | `200` `InvitationStatusResponse`: state, database-clock expiry, last sending attempt, provider acceptance, sanitised failure reason and `resendPermitted` |
 | `POST /organisations/{org}/employees/{id}/invitation` | Owner | `204`; replaces any pending invitation and enqueues one professional HTML/plain-text email |
-| `POST /organisations/{org}/employees/{id}/activation-link` | Owner | `201` shareable, 48-hour activation link (no email is sent) |
+| `POST /organisations/{org}/employees/{id}/activation-link` | Owner | `201` shareable, 48-hour activation link (preserves existing valid invitations; no email is sent) |
 | `GET /organisations/{org}/schedules` | Member, role scoped | `200` schedule array |
 | `POST /organisations/{org}/schedules` | Owner | `201` created schedule |
 | `PUT /organisations/{org}/schedules/{id}` | Owner | `200` updated schedule |

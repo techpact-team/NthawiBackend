@@ -128,9 +128,8 @@ export class Attendance {
     personalCredential.id=personal.id
     await timed('shift_materialisation',async()=>{
       await generateShifts(tx,org,emp)
-      // Stale open sessions can only affect a check-out. Check-in already has
-      // its own duplicate guard and does not need the reconciliation update.
-      if (action==='CHECK_OUT') await closeMissing(tx,org,emp)
+      // Close any expired prior open session before checking for duplicate check-ins.
+      await closeMissing(tx,org,emp)
     })
     if(action==='CHECK_IN') {
       shift=await timed('shift_selection',()=>tx.plannedShift.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,status:'PLANNED',

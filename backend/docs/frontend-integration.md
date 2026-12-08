@@ -134,7 +134,7 @@ HTTP-level errors use `{ success: false, error: { code, message }, message, requ
 
 - Attendance attempts are idempotent for the same employee, organisation, `clientRequestId`, and payload. Reusing the ID with changed content returns `409`.
 - Payments are deduplicated by payment method and reference.
-- Correction submissions and explicit invitation resend are not idempotent. Check current state before resubmitting; a resend issues a new token and revokes the previous pending token, but an ordinary employee profile edit no longer does so. Email delivery retries reuse the original invitation token.
+- Correction submissions and explicit invitation resend are not idempotent. Check current state before resubmitting; an explicit email resend issues a new token and revokes previous outstanding invitations, whereas generating a shareable activation link or editing ordinary employee profile details preserves valid invitations. Acceptance revokes alternative outstanding links, and email delivery retries reuse the original invitation token.
 
 The backend sets `Cache-Control: no-store`. Avoid storing confidential employee data in persistent caches. Do not put QR tokens, PINs, reset tokens, invitation tokens or location coordinates in logs or telemetry.
 

@@ -36,7 +36,8 @@ export class Employees {
   }
   async save(tx: Tx,c: Workspace,input: EmployeeInput,id?:string) {
     requireRole(c,'OWNER')
-    const {workplaceId,scheduleId,...data} = input
+    const {workplaceId,scheduleId,...rawData} = input
+    const data = { ...rawData, email: rawData.email.trim().toLowerCase() }
     let e: Employee
     let previous: Employee | undefined
     if (id) {
@@ -88,7 +89,8 @@ export class Employees {
           status:active?'ACTIVE':'INACTIVE',...(!active && {manageAttendanceCredentials:false})}})
         if (!changed.count) throw new ForbiddenException()
       }
-      await tx.invitation.updateMany({where:{organisationId:c.organisationId,employeeId:id,revokedAt:null,acceptedAt:null},data:{revokedAt:new Date()}})
+      await tx.$executeRaw`UPDATE invitations SET revoked_at=clock_timestamp()
+        WHERE organisation_id=${c.organisationId}::uuid AND employee_id=${id}::uuid AND revoked_at IS NULL AND accepted_at IS NULL`
       if (status==='invited') await this.invitations.issue(tx,{...e,status})
       await audit(tx,c,active?'employee.reactivated':'employee.deactivated',id)
     }

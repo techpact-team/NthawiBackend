@@ -66,8 +66,10 @@ export class Register {
     // One statement replaces the separate organisation, local-date and clock
     // round trips that this endpoint used to make.
     const [meta]=await timed('context_meta',()=>tx.$queryRaw<{
-      day:Date;at:Date;id:string;name:string;slug:string;timezone:string;attendanceSecurity:string}[]>`
+      day:Date;at:Date;gte:Date;lt:Date;id:string;name:string;slug:string;timezone:string;attendanceSecurity:string}[]>`
       SELECT (now() AT TIME ZONE timezone)::date AS day, clock_timestamp()::timestamptz(3) AS at,
+        ((now() AT TIME ZONE timezone)::date::timestamp AT TIME ZONE timezone) AS gte,
+        (((now() AT TIME ZONE timezone)::date+1)::timestamp AT TIME ZONE timezone) AS lt,
         id, name, slug, timezone, attendance_security AS "attendanceSecurity"
       FROM organisations WHERE id=${c.organisationId}::uuid`)
     const day=meta.day, clock=meta.at
@@ -84,8 +86,7 @@ export class Register {
       dayOfWeek,isRestDay:!workingDay,startTime:workingDay?.startTime ?? null,
       endTime:workingDay?.endTime ?? null,endsNextDay:workingDay?.endsNextDay ?? false,
     } : null
-    const start=new Date(date)
-    const period={gte:start,lt:new Date(+start+86400_000),timezone:org.timezone,serverNow:clock}
+    const period={gte:meta.gte,lt:meta.lt,timezone:org.timezone,serverNow:clock}
     const records=await timed('context_records',()=>this.rows(tx,c,{from:date,to:date},true,period,employee.id))
     const open=await timed('context_open_session',()=>tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
       sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock-90*60_000)}}},include:{shift:true}}))

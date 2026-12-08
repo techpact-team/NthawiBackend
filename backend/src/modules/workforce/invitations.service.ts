@@ -19,14 +19,16 @@ interface InvitationLookup {
   expiresAt: Date
   acceptedAt: Date | null
   revokedAt: Date | null
+  expired: boolean
   employeeStatus: string
+  employeeMembershipId: string | null
   employeeEmail: string
+  employeeRole: string
   fullName: string
   organisationName: string
   attendanceSecurity: string
   organisationStatus: string
   attendanceSetupPending: boolean
-  serverNow: Date
 }
 
 @Injectable()
@@ -35,16 +37,24 @@ export class Invitations {
 
   async issue(tx: Tx, e: Employee, shared = false) {
     if (e.status !== 'invited' || e.membershipId) throw new ConflictException()
-    await tx.invitation.updateMany({ where: { organisationId: e.organisationId, employeeId: e.id, acceptedAt: null, revokedAt: null },
-      data: { revokedAt: new Date() } })
+    // Email issuance/resend replaces outstanding invitations.
+    // Shared-link generation preserves existing valid invitations.
+    if (!shared) {
+      await tx.$executeRaw`
+        UPDATE invitations SET revoked_at=clock_timestamp()
+        WHERE organisation_id=${e.organisationId}::uuid AND employee_id=${e.id}::uuid
+          AND accepted_at IS NULL AND revoked_at IS NULL`
+    }
     const raw = `${e.organisationId}.${shared ? 'S' : 'M'}${token()}`
-    // Expiry is derived from the database clock, the same clock that enforces it.
-    const [{ expiresAt }] = await tx.$queryRaw<{ expiresAt: Date }[]>`
-      SELECT clock_timestamp()+make_interval(hours=>${INVITATION_VALIDITY_HOURS}::int) AS "expiresAt"`
+    // Issuance time and 48-hour expiry are derived from the PostgreSQL clock.
+    const [{ now, expiresAt }] = await tx.$queryRaw<{ now: Date; expiresAt: Date }[]>`
+      SELECT clock_timestamp() AS now,
+        clock_timestamp()+make_interval(hours=>${INVITATION_VALIDITY_HOURS}::int) AS "expiresAt"`
     const org = await tx.organisation.findUniqueOrThrow({ where: { id: e.organisationId }, select: { name: true } })
     const invitation = await tx.invitation.create({ data: {
       organisationId: e.organisationId, employeeId: e.id, email: e.email, role: e.role,
-      tokenHash: digest(raw), expiresAt, lastSentAt: new Date(), deliveryStatus: shared ? 'not_sent' : 'queued',
+      tokenHash: digest(raw), createdAt: now, expiresAt, lastSentAt: shared ? null : now,
+      deliveryStatus: shared ? 'not_sent' : 'queued',
     } })
     const path = `/invitation?token=${raw}`
     if (!shared) {
@@ -91,9 +101,11 @@ export class Invitations {
   private async lookup(tx: Tx, organisationId: string, raw: string): Promise<InvitationLookup | undefined> {
     const [row] = await tx.$queryRaw<InvitationLookup[]>`
       SELECT i.id, i.employee_id AS "employeeId", i.email, i.role, i.expires_at AS "expiresAt", i.accepted_at AS "acceptedAt",
-        i.revoked_at AS "revokedAt", e.status AS "employeeStatus", e.email AS "employeeEmail",
+        i.revoked_at AS "revokedAt", i.expires_at <= clock_timestamp() AS expired,
+        e.status AS "employeeStatus", e.membership_id AS "employeeMembershipId",
+        e.email AS "employeeEmail", e.role AS "employeeRole",
         e.full_name AS "fullName", o.name AS "organisationName", o.attendance_security AS "attendanceSecurity",
-        o.status AS "organisationStatus", clock_timestamp() AS "serverNow",
+        o.status AS "organisationStatus",
         EXISTS (SELECT FROM device_registrations g WHERE g.organisation_id=i.organisation_id AND g.employee_id=i.employee_id
           AND g.cancelled_at IS NULL AND g.consumed_at IS NULL AND g.expires_at>clock_timestamp()) AS "attendanceSetupPending"
       FROM invitations i JOIN employees e ON e.organisation_id=i.organisation_id AND e.id=i.employee_id
@@ -106,83 +118,320 @@ export class Invitations {
     if (!invite) throw new ApiError('INVITATION_INVALID')
     if (invite.acceptedAt) throw new ApiError('INVITATION_ALREADY_USED')
     if (invite.revokedAt) throw new ApiError('INVITATION_REVOKED')
-    if (invite.expiresAt.getTime() <= invite.serverNow.getTime()) throw new ApiError('INVITATION_EXPIRED')
-    if (invite.employeeStatus !== 'invited' || invite.employeeEmail !== invite.email ||
-      invite.organisationStatus !== 'ACTIVE') throw new ApiError('INVITATION_INVALID')
+    if (invite.expired) throw new ApiError('INVITATION_EXPIRED')
+    if (
+      invite.employeeStatus !== 'invited' ||
+      invite.employeeMembershipId !== null ||
+      invite.employeeEmail !== invite.email ||
+      invite.employeeRole !== invite.role ||
+      invite.organisationStatus !== 'ACTIVE'
+    ) {
+      throw new ApiError('INVITATION_INVALID')
+    }
   }
+
 
   async redeem(raw: string, password?: string) {
     const [organisationId, nonce] = raw.split('.')
-    if (!/^[0-9a-f-]{36}$/.test(organisationId ?? '') || !/^[MS][\w-]{43}$/.test(nonce ?? '')) throw new ApiError('INVITATION_INVALID')
+
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(organisationId ?? '') ||
+      !/^[MS][\w-]{43}$/.test(nonce ?? '')
+    ) {
+      throw new ApiError('INVITATION_INVALID')
+    }
+
     return this.db.$transaction(async tx => {
-      // The tenant prefix only routes the lookup under RLS. The full secret
-      // digest, lifecycle and employee binding authorise this single invitation.
-      await tx.$queryRaw`SELECT set_config('app.organisation_id',${organisationId},true)`
-      const invite = await this.lookup(tx, organisationId, raw)
+      // Establish tenant scope under RLS.
+      await tx.$queryRaw`
+        SELECT set_config(
+          'app.organisation_id',
+          ${organisationId},
+          true
+        )
+      `
+
+      const invite = await this.lookup(
+        tx,
+        organisationId,
+        raw
+      )
+
       this.assertLive(invite)
-      const row = invite!
-      if (!password) {
-        return { email: row.email, fullName: row.fullName, organisationName: row.organisationName, role: row.role,
-          organisationId, attendanceSecurity: row.attendanceSecurity, attendanceSetupPending: row.attendanceSetupPending,
-          expiresAt: row.expiresAt, validityHours: INVITATION_VALIDITY_HOURS, status: 'pending' }
+
+      // Previewing the invitation does not consume it.
+      if (password === undefined) {
+        const row = invite!
+
+        return {
+          email: row.email,
+          fullName: row.fullName,
+          organisationName: row.organisationName,
+          role: row.role,
+          organisationId,
+          attendanceSecurity: row.attendanceSecurity,
+          attendanceSetupPending: row.attendanceSetupPending,
+          expiresAt: row.expiresAt,
+          validityHours: INVITATION_VALIDITY_HOURS,
+          status: 'pending'
+        }
       }
-      const employeeId = row.employeeId
-      await tx.$queryRaw`SELECT id FROM employees WHERE id=${employeeId}::uuid FOR UPDATE`
+
+      const employeeId = invite!.employeeId
+
+      // Serialise concurrent activation requests.
+      await tx.$queryRaw`
+        SELECT id
+        FROM employees
+        WHERE id=${employeeId}::uuid
+          AND organisation_id=${organisationId}::uuid
+        FOR UPDATE
+      `
+
+      // IMPORTANT: Reload invitation state after acquiring
+      // the employee lock. The initial lookup may now be stale.
+      const refreshed = await this.lookup(
+        tx,
+        organisationId,
+        raw
+      )
+
+      // Returns the correct lifecycle error if another
+      // request accepted, revoked or expired the invitation.
+      this.assertLive(refreshed)
+
+      const row = refreshed!
+
+      // Atomically claim the invitation using the database clock.
       const [claimed] = await tx.$queryRaw<{ id: string }[]>`
-        UPDATE invitations SET accepted_at=clock_timestamp()
-        WHERE id=${row.id}::uuid AND organisation_id=${organisationId}::uuid
-          AND accepted_at IS NULL AND revoked_at IS NULL AND expires_at>clock_timestamp()
-        RETURNING id`
-      if (!claimed) throw new ApiError('INVITATION_INVALID')
-      let user = await tx.user.findUnique({ where: { email: row.email } })
-      if (user) {
-        if (user.status !== 'ACTIVE' || !await argon.verify(user.passwordHash, password)) throw new ApiError('INVITATION_INVALID')
+        UPDATE invitations
+        SET accepted_at=clock_timestamp()
+        WHERE id=${row.id}::uuid
+          AND organisation_id=${organisationId}::uuid
+          AND accepted_at IS NULL
+          AND revoked_at IS NULL
+          AND expires_at>clock_timestamp()
+        RETURNING id
+      `
+
+      if (!claimed) {
+        // Reclassify a failed claim using authoritative state.
+        const latest = await this.lookup(
+          tx,
+          organisationId,
+          raw
+        )
+
+        this.assertLive(latest)
+
+        throw new ApiError('INVITATION_INVALID')
+      }
+
+      const [existingUser] = await tx.$queryRaw<{ id: string; status: string; passwordHash: string }[]>`
+        SELECT id, status, password_hash AS "passwordHash"
+        FROM users
+        WHERE email=${row.email}
+        FOR SHARE`
+
+      let userId: string
+      if (existingUser) {
+        if (
+          existingUser.status !== 'ACTIVE' ||
+          !await argon.verify(existingUser.passwordHash, password)
+        ) {
+          throw new ApiError('INVITATION_INVALID')
+        }
+        userId = existingUser.id
       } else {
-        // Owner-shared links cannot establish ownership of a global email identity.
-        if (nonce.startsWith('S')) throw new ApiError('INVITATION_INVALID')
-        user = await tx.user.create({ data: { email: row.email, fullName: row.fullName,
-          passwordHash: await hashPassword(password), status: 'ACTIVE', emailVerifiedAt: new Date() } })
+        // Shared links cannot establish ownership
+        // of a new global email identity.
+        if (nonce.startsWith('S')) {
+          throw new ApiError('INVITATION_INVALID')
+        }
+
+        const created = await tx.user.create({
+          data: {
+            email: row.email,
+            fullName: row.fullName,
+            passwordHash: await hashPassword(password),
+            status: 'ACTIVE',
+            emailVerifiedAt: new Date()
+          }
+        })
+        userId = created.id
       }
-      const existing = await tx.membership.findUnique({ where: { organisationId_userId: { organisationId, userId: user.id } } })
-      if (existing && (existing.status !== 'ACTIVE' || existing.role !== 'OWNER')) throw new ConflictException()
-      const member = existing ?? await tx.membership.create({ data: { organisationId, userId: user.id, role: row.role.toUpperCase() } })
-      const linked = await tx.employee.updateMany({ where: { id: employeeId, organisationId, status: 'invited', membershipId: null },
-        data: { status: 'active', membershipId: member.id } })
-      if (!linked.count) throw new ConflictException()
+
+      const existing = await tx.membership.findUnique({
+        where: {
+          organisationId_userId: {
+            organisationId,
+            userId
+          }
+        }
+      })
+
+      if (
+        existing &&
+        (
+          existing.status !== 'ACTIVE' ||
+          existing.role !== 'OWNER'
+        )
+      ) {
+        throw new ConflictException()
+      }
+
+      const member = existing ?? await tx.membership.create({
+        data: {
+          organisationId,
+          userId,
+          role: row.role.toUpperCase()
+        }
+      })
+
+      const linked = await tx.employee.updateMany({
+        where: {
+          id: employeeId,
+          organisationId,
+          status: 'invited',
+          membershipId: null
+        },
+        data: {
+          status: 'active',
+          membershipId: member.id
+        }
+      })
+
+      if (!linked.count) {
+        throw new ConflictException()
+      }
+
+      // Revoke any alternative outstanding invitations inside the same activation transaction.
+      await tx.$executeRaw`
+        UPDATE invitations
+        SET revoked_at=clock_timestamp()
+        WHERE organisation_id=${organisationId}::uuid
+          AND employee_id=${employeeId}::uuid
+          AND id<>${row.id}::uuid
+          AND accepted_at IS NULL
+          AND revoked_at IS NULL`
+
       if (member.role === 'SUPERVISOR') {
-        const primary = await tx.employeeWorkplace.findFirst({ where: { organisationId, employeeId, isPrimary: true, effectiveTo: null } })
-        if (primary) await tx.supervisorWorkplace.create({ data: { organisationId, membershipId: member.id, workplaceId: primary.workplaceId } })
+        const primary = await tx.employeeWorkplace.findFirst({
+          where: {
+            organisationId,
+            employeeId,
+            isPrimary: true,
+            effectiveTo: null
+          }
+        })
+
+        if (primary) {
+          await tx.supervisorWorkplace.create({
+            data: {
+              organisationId,
+              membershipId: member.id,
+              workplaceId: primary.workplaceId
+            }
+          })
+        }
       }
-      await audit(tx, { organisationId, userId: user.id }, 'employee.activated', employeeId)
-      await tx.outboxEvent.create({ data: { organisationId, kind: 'employee.activated', resourceId: row.id, recipientId: member.id } })
+
+      await audit(
+        tx,
+        {
+          organisationId,
+          userId
+        },
+        'employee.activated',
+        employeeId
+      )
+
+      await tx.outboxEvent.create({
+        data: {
+          organisationId,
+          kind: 'employee.activated',
+          resourceId: row.id,
+          recipientId: member.id
+        }
+      })
+    }, {
+      isolationLevel: 'ReadCommitted'
     })
   }
 
+
   /** Owner-facing authoritative invitation and delivery state. */
   async status(tx: Tx, c: Workspace, employeeId: string) {
-    const [invitation] = await tx.invitation.findMany({ where: { organisationId: c.organisationId, employeeId },
-      orderBy: { createdAt: 'desc' }, take: 1 })
-    if (!invitation) return { status: 'not_invited', expiresAt: null, validityHours: INVITATION_VALIDITY_HOURS,
-      lastSendingAttemptAt: null, deliveryStatus: 'not_sent', providerAccepted: false, confirmedDelivery: false,
-      failureReason: null, resendPermitted: false }
+    const empty = (resendPermitted = false) => ({
+      status: 'not_invited',
+      expiresAt: null,
+      validityHours: INVITATION_VALIDITY_HOURS,
+      lastSendingAttemptAt: null,
+      deliveryStatus: 'not_sent',
+      attempts: 0,
+      providerAccepted: false,
+      confirmedDelivery: false,
+      failureReason: null,
+      resendPermitted,
+    })
+
+    const employee = await tx.employee.findFirst({
+      where: { organisationId: c.organisationId, id: employeeId },
+      select: { id: true, status: true, membershipId: true },
+    })
+    if (!employee) return empty(false)
+
+    const invitations = await tx.invitation.findMany({
+      where: { organisationId: c.organisationId, employeeId },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    })
+    if (!invitations.length) {
+      return empty(c.role === 'OWNER' && employee.status === 'invited' && !employee.membershipId)
+    }
+
     const [{ serverNow }] = await tx.$queryRaw<{ serverNow: Date }[]>`SELECT clock_timestamp() AS "serverNow"`
-    const status = invitation.acceptedAt ? 'accepted' : invitation.revokedAt ? 'revoked'
-      : invitation.expiresAt.getTime() <= serverNow.getTime() ? 'expired' : 'pending'
-    const mail = await tx.authMail.findFirst({ where: { organisationId: c.organisationId, invitationId: invitation.id },
-      orderBy: { availableAt: 'desc' }, select: { status: true, attempts: true, providerMessageId: true,
-        lastError: true, sentAt: true, acceptedAt: true } })
+    const accepted = invitations.find(i => i.acceptedAt !== null)
+    const live = invitations.filter(
+      i => !i.acceptedAt && !i.revokedAt && i.expiresAt.getTime() > serverNow.getTime(),
+    )
+
+    let status: 'pending' | 'accepted' | 'revoked' | 'expired'
+    let expiresAt: Date
+    if (accepted || employee.membershipId) {
+      status = 'accepted'
+      expiresAt = (accepted ?? invitations[0]).expiresAt
+    } else if (employee.status === 'invited' && live.length > 0) {
+      status = 'pending'
+      expiresAt = live[0].expiresAt
+    } else {
+      const latest = invitations[0]
+      status = latest.revokedAt ? 'revoked' : latest.expiresAt.getTime() <= serverNow.getTime() ? 'expired' : 'revoked'
+      expiresAt = latest.expiresAt
+    }
+
+    // Shared activation links never conceal the delivery status of an emailed invitation.
+    const emailed = invitations.find(i => i.deliveryStatus !== 'not_sent')
+    const mail = emailed
+      ? await tx.authMail.findFirst({
+          where: { organisationId: c.organisationId, invitationId: emailed.id },
+          orderBy: { availableAt: 'desc' },
+          select: { status: true, attempts: true, providerMessageId: true, lastError: true, sentAt: true, acceptedAt: true },
+        })
+      : null
+
+    const deliveryStatus = mail?.status ?? emailed?.deliveryStatus ?? 'not_sent'
     return {
       status,
-      expiresAt: invitation.expiresAt,
+      expiresAt,
       validityHours: INVITATION_VALIDITY_HOURS,
-      lastSendingAttemptAt: mail?.sentAt ?? invitation.lastSentAt,
-      deliveryStatus: mail?.status ?? invitation.deliveryStatus,
+      lastSendingAttemptAt: mail?.sentAt ?? emailed?.lastSentAt ?? null,
+      deliveryStatus,
       attempts: mail?.attempts ?? 0,
-      providerAccepted: mail?.status === 'accepted',
+      providerAccepted: deliveryStatus === 'accepted',
       // SMTP acceptance is not recipient delivery. No provider webhook is configured.
       confirmedDelivery: false,
-      failureReason: mail?.lastError ?? invitation.lastFailureReason,
-      resendPermitted: c.role === 'OWNER' && status !== 'accepted',
+      failureReason: mail?.lastError ?? emailed?.lastFailureReason ?? null,
+      resendPermitted: c.role === 'OWNER' && employee.status === 'invited' && !employee.membershipId && status !== 'accepted',
     }
   }
 }

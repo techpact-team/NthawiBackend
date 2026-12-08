@@ -198,3 +198,70 @@ it('serves employee context and history from the same scoped records used by rep
       .set(employeeHeaders).expect(403)
   } finally { await app.close() }
 },60_000)
+
+it('uses organisation-local boundaries on today context and closes stale open sessions on check-in', async () => {
+  if (!new URL(process.env.DATABASE_URL ?? '').pathname.endsWith('_test')) throw Error('Use an isolated *_test database.')
+  const app = await createApp()
+  try {
+    await app.init()
+    const db = app.get(Database), tenants = app.get(Tenants)
+    const password = randomUUID(), passwordHash = await hashPassword(password)
+    const owner = await db.user.create({ data: { email: `${randomUUID()}@ctx.test`, fullName: 'Owner', passwordHash, status: 'ACTIVE', emailVerifiedAt: new Date() } })
+    const worker = await db.user.create({ data: { email: `${randomUUID()}@ctx.test`, fullName: 'Worker', passwordHash, status: 'ACTIVE', emailVerifiedAt: new Date() } })
+    const org = await tenants.create(owner.id, 'Timezone Boundary Test')
+    const run = <T>(work: (tx: Tx, c: Workspace) => Promise<T>) => tenants.run(owner.id, org.id, work)
+
+    // Pick a zone whose local midnight precedes UTC midnight (UTC+14 / UTC+2) and materialize a 00:30 local shift.
+    await run(tx => tx.organisation.update({ where: { id: org.id }, data: { timezone: 'Pacific/Kiritimati', attendanceSecurity: 'optional' } }))
+    const site = await run((tx, c) => app.get(Workplaces).save(tx, c, {
+      name: 'Kiritimati Depot', address: 'Test', latitude: 1.98, longitude: -157.47, locationSource: 'MANUAL_MAP', timezone: 'Pacific/Kiritimati',
+    }))
+    const [{ today, priorDate, shiftStart, shiftEnd }] = await run(tx => tx.$queryRaw<{
+      today: Date; priorDate: Date; shiftStart: Date; shiftEnd: Date
+    }[]>`
+      SELECT (now() AT TIME ZONE 'Pacific/Kiritimati')::date AS today,
+        (now() AT TIME ZONE 'Pacific/Kiritimati')::date - 1 AS "priorDate",
+        (((now() AT TIME ZONE 'Pacific/Kiritimati')::date + time '00:30') AT TIME ZONE 'Pacific/Kiritimati') AS "shiftStart",
+        (((now() AT TIME ZONE 'Pacific/Kiritimati')::date + time '08:30') AT TIME ZONE 'Pacific/Kiritimati') AS "shiftEnd"`)
+    const member = await run(tx => tx.membership.create({ data: { organisationId: org.id, userId: worker.id, role: 'EMPLOYEE' } }))
+    const emp = await run(tx => tx.employee.create({ data: {
+      organisationId: org.id, membershipId: member.id, employeeCode: 'TZ-1', fullName: worker.fullName, email: worker.email,
+      position: 'Staff', role: 'employee', employmentStartDate: new Date('2000-01-01'), status: 'active',
+    } }))
+    await run(tx => tx.employeeWorkplace.create({ data: { organisationId: org.id, employeeId: emp.id, workplaceId: site.id, effectiveFrom: new Date('2000-01-01') } }))
+    const priorShift = await run(tx => tx.plannedShift.create({ data: {
+      organisationId: org.id, employeeId: emp.id, workplaceId: site.id, workDate: priorDate,
+      scheduledStartAt: new Date(Date.now() - 8 * 3600_000), scheduledEndAt: new Date(Date.now() - 2 * 3600_000),
+      graceMinutes: 10, plannedBreakMinutes: 30, scheduleVersion: 1, timezone: 'Pacific/Kiritimati', status: 'PLANNED',
+    } }))
+    const todayShift = await run(tx => tx.plannedShift.create({ data: {
+      organisationId: org.id, employeeId: emp.id, workplaceId: site.id, workDate: today,
+      scheduledStartAt: shiftStart, scheduledEndAt: shiftEnd,
+      graceMinutes: 10, plannedBreakMinutes: 30, scheduleVersion: 1, timezone: 'Pacific/Kiritimati', status: 'PLANNED',
+    } }))
+    // Leave yesterday's open session stale (>90m past scheduledEndAt).
+    const stale = await run(tx => tx.attendanceSession.create({ data: {
+      organisationId: org.id, employeeId: emp.id, workplaceId: site.id, plannedShiftId: priorShift.id, workDate: priorDate,
+      checkInAt: new Date(Date.now() - 8 * 3600_000), minutesAfterStart: 0, sessionStatus: 'OPEN', arrivalStatus: 'ON_TIME', checkInMethod: 'QR',
+    } }))
+
+    const headers = { Origin: process.env.APP_ORIGIN!, 'X-Nthawi-Request': '1' }
+    const login = await request(app.getHttpServer()).post('/api/v1/auth/login').set(headers).send({ email: worker.email, password }).expect(200)
+    const workerHeaders = { ...headers, Cookie: login.headers['set-cookie'][0].split(';')[0] }
+
+    const ctx = await request(app.getHttpServer()).get(`/api/v1/organisations/${org.id}/attendance/me/today`).set(workerHeaders).expect(200)
+    expect(ctx.body.records.some((r: { plannedShiftId: string }) => r.plannedShiftId === todayShift.id)).toBe(true)
+    expect(ctx.body.openSession).toBeNull()
+
+    // Check-in for a live shift closes the stale open session instead of rejecting with duplicate_check_in.
+    await run(tx => tx.plannedShift.update({ where: { id: todayShift.id }, data: {
+      scheduledStartAt: new Date(Date.now() - 1800_000), scheduledEndAt: new Date(Date.now() + 3600_000),
+    } }))
+    const attempt = await request(app.getHttpServer()).post(`/api/v1/organisations/${org.id}/attendance/attempts`).set(workerHeaders).send({
+      clientRequestId: randomUUID(), action: 'CHECK_IN', credential: { method: 'QR', token: site.credentials!.qrToken },
+      location: { latitude: site.latitude, longitude: site.longitude, accuracyMetres: 5, capturedAt: new Date().toISOString() },
+    }).expect(201)
+    expect(attempt.body).toMatchObject({ success: true, data: { action: 'CHECK_IN' } })
+    expect((await run(tx => tx.attendanceSession.findUniqueOrThrow({ where: { id: stale.id } }))).sessionStatus).toBe('INCOMPLETE')
+  } finally { await app.close() }
+}, 60_000)
