@@ -52,7 +52,9 @@ class EmployeeController {
   }
   @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create an invited employee (owner only).' }) @ApiContractResponse(201, EmployeeResponse, 'Saved employee, assignments and attendance readiness. To start device setup during onboarding, issue a supervised code using the returned employee id. Creation and invitation do not depend on device setup succeeding.')
   create(@Actor() a:Identity,@Param('org') org:string,@Body() input:EmployeeInput) {
-    return this.tenants.run(a.userId,org,(tx,c)=>this.employees.save(tx,c,input))
+    // Employee creation can increment the organisation's employee-number sequence.
+    // Acquire the write-compatible row lock before allowance() locks the subscription.
+    return this.tenants.run(a.userId,org,(tx,c)=>this.employees.save(tx,c,input),{lockOrganisation:true})
   }
   @Put(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Replace employee profile and assignments (owner only).' }) @ApiContractResponse(200, EmployeeResponse, 'Updated employee profile.')
   update(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:EmployeeInput) {

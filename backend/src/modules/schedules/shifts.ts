@@ -25,7 +25,7 @@ export async function reconcileFutureShifts(
     WHERE ps.organisation_id = ${org}::uuid
       AND ps.status = 'PLANNED'
       AND ps.work_date >= (clock_timestamp() AT TIME ZONE ps.timezone)::date
-      AND (${includeStartedToday}::boolean OR ps.scheduled_end_at > clock_timestamp())
+      AND (${includeStartedToday}::boolean OR ps.scheduled_start_at > clock_timestamp())
       AND (${employeeId}::uuid IS NULL OR ps.employee_id = ${employeeId}::uuid)
       AND (${workplaceId}::uuid IS NULL OR ps.workplace_id = ${workplaceId}::uuid)
       AND (${scheduleId}::uuid IS NULL OR EXISTS (
@@ -34,6 +34,15 @@ export async function reconcileFutureShifts(
           AND sa.employee_id = ps.employee_id
           AND sa.schedule_id = ${scheduleId}::uuid
           AND ps.work_date BETWEEN sa.effective_from AND COALESCE(sa.effective_to, 'infinity'::date)
+      ))
+      -- When editing a schedule definition, keep existing future rows for days
+      -- that are still working days; generateShifts updates them in place.
+      AND (${scheduleId}::uuid IS NULL OR NOT EXISTS (
+        SELECT 1 FROM schedule_days sd
+        WHERE sd.organisation_id = ps.organisation_id
+          AND sd.schedule_id = ${scheduleId}::uuid
+          AND sd.day_of_week = extract(dow FROM ps.work_date)
+          AND sd.is_working_day
       ))
       AND NOT EXISTS (SELECT 1 FROM attendance_sessions s WHERE s.planned_shift_id = ps.id)
       AND NOT EXISTS (SELECT 1 FROM attendance_attempts a WHERE a.planned_shift_id = ps.id)
@@ -80,9 +89,11 @@ export async function generateShifts(tx: Tx, org: string, employee: string | nul
       AND NOT EXISTS (SELECT 1 FROM attendance_attempts a WHERE a.planned_shift_id = planned_shifts.id)
       AND NOT EXISTS (SELECT 1 FROM attendance_events ev WHERE ev.planned_shift_id = planned_shifts.id)
       AND NOT EXISTS (SELECT 1 FROM attendance_corrections c WHERE c.planned_shift_id = planned_shifts.id)
+      AND planned_shifts.work_date >= (clock_timestamp() AT TIME ZONE planned_shifts.timezone)::date
+      AND planned_shifts.scheduled_start_at > clock_timestamp()
       AND (
         planned_shifts.workplace_id IS DISTINCT FROM EXCLUDED.workplace_id
-        OR planned_shifts.schedule_version < EXCLUDED.schedule_version
-        OR planned_shifts.scheduled_start_at > clock_timestamp()
+        OR planned_shifts.schedule_version IS DISTINCT FROM EXCLUDED.schedule_version
+        OR planned_shifts.timezone IS DISTINCT FROM EXCLUDED.timezone
       )`
 }
