@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 # Exercise historical schemas and Phase 41 upgrades in a disposable database.
 # Run from the repository root with the usual backend integration-test environment.
@@ -155,7 +154,7 @@ SQL
 done
 
 # Verify historical records, Phase 41 backfill and tenant isolation.
-psql_test waktu_app <<'SQL'
+psql_test nthawi_app <<'SQL'
 BEGIN;
 
 SELECT set_config(
