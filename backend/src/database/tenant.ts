@@ -36,7 +36,8 @@ export class Tenants {
       return result
     })
   }
-  run<T>(userId: string, workspace: string, work: (tx: Tx, ctx: Workspace) => Promise<T>) {
+  run<T>(userId: string, workspace: string, work: (tx: Tx, ctx: Workspace) => Promise<T>,
+    options: { lockOrganisation?: boolean } = {}) {
     return this.db.$transaction(async tx => {
       const membership = (await this.discover(tx, userId)).find(m => m.organisationId === workspace || m.organisation.slug === workspace)
       if (!membership) throw new ForbiddenException()
@@ -45,7 +46,9 @@ export class Tenants {
       const active = await tx.$queryRaw<{role: string}[]>`
         SELECT m.role FROM memberships m JOIN organisations o ON o.id=m.organisation_id JOIN users u ON u.id=m.user_id
         WHERE m.id=${membership.id}::uuid AND m.organisation_id=${organisationId}::uuid AND m.user_id=${userId}::uuid
-        AND m.status='ACTIVE' AND o.status='ACTIVE' AND u.status='ACTIVE' FOR SHARE OF m,o,u`
+        AND m.status='ACTIVE' AND o.status='ACTIVE' AND u.status='ACTIVE'
+        FOR SHARE OF m,u
+        ${options.lockOrganisation ? Prisma.sql`FOR NO KEY UPDATE OF o` : Prisma.sql`FOR SHARE OF o`}`
       if (!active.length) throw new ForbiddenException()
       return work(tx, { organisationId, membershipId: membership.id, userId, role: active[0].role })
     }, { maxWait: 10_000, timeout: 15_000 })

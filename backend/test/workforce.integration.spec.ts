@@ -107,15 +107,25 @@ describe('workforce', () => {
     expect(shifts.length).toBeGreaterThan(0)
     expect(shifts[0].scheduledStartAt.getUTCHours()).toBe(19)
     expect(shifts[0].scheduledEndAt.getTime()-shifts[0].scheduledStartAt.getTime()).toBe(8*3600_000)
+    // Make the first shift a started snapshot even when CI runs before
+    // today's night shift starts. The next day's shift remains unstarted.
+    if (shifts[0].scheduledStartAt.getTime() > Date.now()) {
+      const now=Date.now()
+      shifts[0]=await run(tx=>tx.plannedShift.update({where:{id:shifts[0].id},data:{
+        scheduledStartAt:new Date(now-3600_000),scheduledEndAt:new Date(now+7*3600_000),
+      }}))
+    }
     await run((tx,c)=>app.get(Schedules).save(tx,c,{...hours,endTime:'04:00'},schedule.id))
     const afterEdit=await snapshot()
-    // Historical / past-date snapshot remains intact while future unstarted shifts reflect the edited schedule.
+    // Historical / started snapshots stay intact; future unstarted rows retain
+    // their identity and reflect the edited schedule.
     expect(afterEdit[0]).toEqual(shifts[0])
-    const futureEdited=afterEdit.find(s=>s.scheduledStartAt.getTime()>Date.now())
-    if (futureEdited) {
-      expect(futureEdited.scheduledEndAt.getTime()-futureEdited.scheduledStartAt.getTime()).toBe(7*3600_000)
-      expect(futureEdited.scheduleVersion).toBe(2)
-    }
+    const futureBefore=shifts.find(s=>s.scheduledStartAt.getTime()>Date.now())!
+    expect(futureBefore).toBeDefined()
+    const futureEdited=afterEdit.find(s=>s.id===futureBefore.id)!
+    expect(futureEdited).toBeDefined()
+    expect(futureEdited.scheduledEndAt.getTime()-futureEdited.scheduledStartAt.getTime()).toBe(7*3600_000)
+    expect(futureEdited.scheduleVersion).toBe(2)
     // Time-relative isolated fixture: the service still reads its clock from PostgreSQL.
     await run(tx=>tx.plannedShift.update({where:{id:shifts[0].id},data:{
       scheduledStartAt:new Date(Date.now()-3600_000),scheduledEndAt:new Date(Date.now()+3600_000),

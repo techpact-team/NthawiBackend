@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { TOTP } from 'otpauth'
@@ -243,6 +243,14 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     const updatedFuture = await run(tx => tx.plannedShift.findUniqueOrThrow({ where: { id: nextDayShift.id } }))
     expect(updatedFuture.scheduleVersion).toBe(2)
     expect(updatedFuture.scheduledEndAt.getTime()).not.toBe(beforeNextEnd.getTime())
+
+    // A future non-working day must not leave a stale planned shift.
+    await request(server).put(`${root}/schedules/${dailySchedule.id}`).set(ownerHdr).send({
+      name: 'Daily Shift Rest Day', days: [0, 1, 2, 3, 4, 5, 6].filter(day => day !== (dow + 1) % 7),
+      startTime: '22:00', endTime: '05:00', graceMinutes: 15, breakMinutes: 30,
+    }).expect(200)
+    expect(await run(tx => tx.plannedShift.findUnique({ where: { id: nextDayShift.id } }))).toBeNull()
+    expect(await run(tx => tx.plannedShift.findUniqueOrThrow({ where: { id: todayShift.id } }))).toEqual(preserved)
   }, 60_000)
 
   it('provides consistent dashboard analytics, working hours, trends, and role/tenant isolation', async () => {
@@ -257,7 +265,13 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     const org = await tenants.create(owner.id, 'Analytics Org')
     await tenants.create(outsider.id, 'Other Analytics Org')
     const run = <T>(work: (tx: Tx, c: Workspace) => Promise<T>) => tenants.run(owner.id, org.id, work)
-    await run(tx => tx.organisation.update({ where: { id: org.id }, data: { attendanceSecurity: 'optional' } }))
+    // This analytics fixture needs four employee records before deactivation.
+    // Micro permits only three; keep quota enforcement and use an appropriate plan.
+    await run(async tx => {
+      const enterprise = await tx.subscriptionPlan.findFirstOrThrow({ where: { name: 'Enterprise', status: 'ACTIVE' } })
+      await tx.subscription.update({ where: { organisationId: org.id }, data: { planId: enterprise.id } })
+      await tx.organisation.update({ where: { id: org.id }, data: { attendanceSecurity: 'optional' } })
+    })
 
     const site = await run((tx, c) => app.get(Workplaces).save(tx, c, {
       name: 'Main Depot', address: '1 Road', latitude: -13.95, longitude: 33.78, locationSource: 'MANUAL_MAP',
@@ -452,6 +466,22 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     // Approve correction so employee has historical attendance & audit records.
     await request(server).post(`${root}/corrections/${c1.body.id}/review`).set(ownerHdr).send({ decision: 'approved', note: 'Verified' }).expect(201)
 
+    // The approved missed check-in creates an open attendance session. Removal
+    // must remain blocked until the checkout is recorded.
+    expect(await run(tx => tx.attendanceSession.findFirstOrThrow({ where: { employeeId: emp.id } })))
+      .toMatchObject({ sessionStatus: 'OPEN' })
+    const blockedOpen = await request(server).delete(`${root}/employees/${emp.id}`).set(ownerHdr).expect(409)
+    expect(blockedOpen.body.error.code).toBe('EMPLOYEE_HAS_ACTIVE_DEPENDENCIES')
+    const checkoutCorrection = await request(server).post(`${root}/corrections`).set(workerHdr).send({
+      date: workDate, type: 'incorrect_record', reason: 'Record the verified departure time',
+      proposedCheckOut: new Date(Date.now() - 3600_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: shift.timezone }),
+      clientRequestId: randomUUID(),
+    }).expect(201)
+    await request(server).post(`${root}/corrections/${checkoutCorrection.body.id}/review`).set(ownerHdr)
+      .send({ decision: 'approved', note: 'Checkout verified' }).expect(201)
+    expect(await run(tx => tx.attendanceSession.findFirstOrThrow({ where: { employeeId: emp.id } })))
+      .toMatchObject({ sessionStatus: 'COMPLETED' })
+
     // 3. Deactivation revokes org access and credentials without touching unrelated orgs, and reactivation keeps credential revoked.
     await request(server).patch(`${root}/employees/${emp.id}/status`).set(ownerHdr).send({ active: false }).expect(200)
     await request(server).get(`${root}/attendance/me/today`).set(workerHdr).expect(403)
@@ -484,15 +514,40 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
 
   it('supports Super Admin bootstrap, invitation onboarding, MFA recovery, status management, and transactional email guarantees', async () => {
     const server = app.getHttpServer()
-    const migUrl = new URL(process.env.MIGRATION_DATABASE_URL ?? process.env.DATABASE_URL!)
-    if (!['nthawi_migrate', 'worksure_migrate'].includes(migUrl.username)) {
-      // Integration runner may supply DATABASE_URL as nthawi_app and MIGRATION_DATABASE_URL separately.
-      if (!process.env.MIGRATION_DATABASE_URL) throw Error('Set MIGRATION_DATABASE_URL for admin bootstrap test')
+    const appUrl = new URL(process.env.DATABASE_URL!)
+    const migUrl = new URL(process.env.MIGRATION_DATABASE_URL ?? '')
+    if (!['nthawi_migrate', 'worksure_migrate'].includes(migUrl.username)
+      || !['postgresql:', 'postgres:'].includes(migUrl.protocol)
+      || migUrl.host !== appUrl.host || migUrl.pathname !== appUrl.pathname
+      || !migUrl.pathname.endsWith('_test')) {
+      throw Error('Admin bootstrap cleanup requires the migration login for the same isolated test database')
     }
 
-    // Ensure clean admin state in isolated test DB before testing first Super Admin bootstrap.
-    await db.platformAdminInvitation.deleteMany({})
-    await db.platformAdmin.deleteMany({})
+    // Cleanup is test setup, not an application capability. Keep DELETE
+    // unavailable to the runtime role and use the migration role only here.
+    const fixtureDb = new Database({ datasourceUrl: migUrl.href })
+    try {
+      await fixtureDb.$transaction(async tx => {
+        await tx.platformAdminInvitation.deleteMany({})
+        await tx.platformAdmin.deleteMany({})
+      })
+    } finally {
+      await fixtureDb.$disconnect()
+    }
+
+    // The application role must be able to record invitation provenance during
+    // enrolment, but must not acquire broad administrator mutation privileges.
+    const [privileges] = await db.$queryRaw<{
+      updateInviter: boolean; updateUserId: boolean; deleteAdmin: boolean; deleteInvitation: boolean
+    }[]>`
+      SELECT
+        has_column_privilege(current_user, 'public.platform_admins', 'invited_by', 'UPDATE') AS "updateInviter",
+        has_column_privilege(current_user, 'public.platform_admins', 'user_id', 'UPDATE') AS "updateUserId",
+        has_table_privilege(current_user, 'public.platform_admins', 'DELETE') AS "deleteAdmin",
+        has_table_privilege(current_user, 'public.platform_admin_invitations', 'DELETE') AS "deleteInvitation"`
+    expect(privileges).toEqual({
+      updateInviter: true, updateUserId: false, deleteAdmin: false, deleteInvitation: false,
+    })
 
     const bootstrapEmail = `${randomUUID()}@admin.test`
     await provisionAdmin({
@@ -521,6 +576,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
       .send({ token: bootstrapToken, otp: activateOtp }).expect(200)
     expect(activated.body.status).toBe('ACTIVE')
     expectOpenApiResponse('PlatformAuthController_activateInvitation', 200, activated.body)
+    expect(await db.platformAdmin.findUniqueOrThrow({
+      where: { id: activated.body.id }, select: { invitedBy: true, status: true },
+    })).toEqual({ invitedBy: null, status: 'ACTIVE' })
 
     // Bootstrap cannot run once an active Super Admin exists.
     await expect(provisionAdmin({
@@ -564,6 +622,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     const otp2 = genOtp(enrol2.body.secret)
     const activated2 = await request(server).post('/api/v1/platform/auth/invitations/activate').set(adminHeaders)
       .send({ token: token2, otp: otp2 }).expect(200)
+    expect(await db.platformAdmin.findUniqueOrThrow({
+      where: { id: activated2.body.id }, select: { invitedBy: true, status: true },
+    })).toEqual({ invitedBy: activated.body.userId, status: 'ACTIVE' })
 
     await db.platformAdmin.update({ where: { id: activated2.body.id }, data: { lastCounter: -1n } })
     const login2 = await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
