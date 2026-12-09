@@ -40,7 +40,7 @@ async function consume(tx:Tx,c:Workspace,employeeId:string,sessionId:string,acti
       AND expires_at>clock_timestamp() AND binding IS NOT NULL RETURNING challenge,binding`
   return row
 }
-export async function registrationOptions(tx:Tx,c:Workspace,e:{id:string;email:string;fullName:string},sessionId:string,code:string) {
+export async function registrationOptions(tx:Tx,c:Workspace,e:{id:string;email:string|null;employeeCode:string;fullName:string},sessionId:string,code:string) {
   const employee=await lockEmployee(tx,c,e.id)
   if (employee.membershipId!==c.membershipId || employee.status!=='active') throw new ForbiddenException()
   await recentLogin(tx,c,sessionId)
@@ -50,7 +50,7 @@ export async function registrationOptions(tx:Tx,c:Workspace,e:{id:string;email:s
   if (!grant) throw new ApiError('INVALID_REGISTRATION_CODE')
   const keys=await tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:e.id},select:{credentialId:true}})
   return {challenge:await issue(tx,c,e.id,sessionId,'REGISTER',null,grant.id),timeout,rp:{id:relyingParty().expectedRPID,name:'Nthawi'},
-    user:{id:Buffer.from(e.id).toString('base64url'),name:e.email,displayName:e.fullName},
+    user:{id:Buffer.from(e.id).toString('base64url'),name:e.email ?? e.employeeCode,displayName:e.fullName},
     pubKeyCredParams:[{type:'public-key',alg:-7}],attestation:'none',hints:['client-device'],authenticatorSelection:{userVerification:'required'},excludeCredentials:keys.map(descriptor)}
 }
 export async function registerCredential(tx:Tx,c:Workspace,employeeId:string,sessionId:string,input:RegistrationInput) {
@@ -147,8 +147,11 @@ export async function verifyAttendance(tx:Tx,c:Workspace,employeeId:string,sessi
   if (!assertion && policy==='optional') return {}
   const failed=(detail:string)=>({error:'attendance_verification_failed',detail})
   if (!assertion) {
-    const key=await tx.personalCredential.findFirst({where:{organisationId:c.organisationId,employeeId,status:'approved'},select:{id:true}})
-    return failed(key?'assertion_required':'no_approved_credential')
+    const keys=await tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId},orderBy:{createdAt:'desc'},select:{id:true,status:true,backupEligible:true}})
+    if (keys.some(k=>k.status==='approved' && !(policy==='required_non_backup' && k.backupEligible))) return failed('assertion_required')
+    if (keys.some(k=>k.status==='pending')) return {error:'credential_pending'}
+    if (keys[0]?.status==='revoked') return {error:'credential_revoked'}
+    return {error:'device_registration_required',detail:keys.some(k=>k.status==='approved')?'credential_policy_mismatch':'no_approved_credential'}
   }
   if (!sessionId) return failed('session_missing')
   const row=await consume(tx,c,employeeId,sessionId,request.action,request.clientRequestId)

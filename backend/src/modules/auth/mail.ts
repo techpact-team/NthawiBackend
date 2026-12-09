@@ -7,7 +7,7 @@ import { Database } from '../../database/database.module'
 import { open, seal, secretKey } from '../../common/secrets'
 import { log, runExclusiveJob } from '../../common/diagnostics'
 
-export type MailKind = 'auth' | 'invitation'
+export type MailKind = 'auth' | 'invitation' | 'platform_admin_invite'
 export type MailDeliveryStatus = 'queued' | 'sending' | 'temporary_failure' | 'permanent_failure' | 'exhausted' | 'accepted'
 
 export interface MailMessage {
@@ -62,6 +62,10 @@ function isPermanent(error: unknown) {
   // thrown error EMESSAGE. Only a 5xx reply is a permanent provider rejection.
   if (smtp) return smtp.startsWith('5')
   return typeof e?.code === 'string' && PERMANENT_CODES.has(e.code)
+}
+
+export function buildMailEnvelope(message: MailMessage) {
+  return seal(JSON.stringify(message), 'auth-mail')
 }
 
 @Injectable()
@@ -120,7 +124,7 @@ export class AuthMail implements OnModuleInit, OnModuleDestroy {
   async enqueueMessage(tx: Prisma.TransactionClient, message: MailMessage, meta: MailMeta = {}) {
     const key = meta.idempotencyKey
     const data = {
-      ciphertext: seal(JSON.stringify(message), 'auth-mail'),
+      ciphertext: buildMailEnvelope(message),
       kind: meta.kind ?? 'auth',
       organisationId: meta.organisationId ?? null,
       invitationId: meta.invitationId ?? null,
@@ -139,18 +143,65 @@ export class AuthMail implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async enqueue(tx: Prisma.TransactionClient, to: string, subject: string, path: string, meta: MailMeta = {}) {
-    const url = `${process.env.APP_ORIGIN}${path}`
+  async enqueue(tx: Prisma.TransactionClient, to: string, subject: string, path: string, meta: MailMeta = {}, origin = process.env.APP_ORIGIN) {
+    const url = `${origin}${path}`
     await this.enqueueMessage(tx, {
       to, subject,
       text: `${subject}\n\n${url}`,
       html: `<p>${escapeHtml(subject)}</p><p><a href="${escapeHtml(url)}">${escapeHtml(url)}</a></p>`,
-      headers: { 'X-Auto-Response-Suppress': 'All, OOF, AutoReply' },
+      headers: { 'X-Auto-Response-Suppress': 'All, OOF, AutoReply', 'X-Disable-Tracking': '1' },
     }, meta)
+  }
+
+  async statusSummary() {
+    const [counts, failures] = await Promise.all([
+      this.db.authMail.groupBy({ by: ['status'], _count: { _all: true } }),
+      this.db.authMail.findMany({
+        where: { status: { in: ['temporary_failure', 'permanent_failure', 'exhausted'] } },
+        orderBy: { sentAt: 'desc' },
+        take: 20,
+        select: { id: true, kind: true, status: true, attempts: true, lastError: true, sentAt: true, availableAt: true },
+      }),
+    ])
+    const byStatus = new Map(counts.map(c => [c.status, c._count._all]))
+    return {
+      queued: byStatus.get('queued') ?? 0,
+      sending: byStatus.get('sending') ?? 0,
+      accepted: byStatus.get('accepted') ?? 0,
+      temporaryFailure: byStatus.get('temporary_failure') ?? 0,
+      permanentFailure: byStatus.get('permanent_failure') ?? 0,
+      exhausted: byStatus.get('exhausted') ?? 0,
+      providerAcceptanceOnly: true,
+      confirmedDeliverySupported: false,
+      recentFailures: failures.map(f => ({
+        id: f.id,
+        kind: f.kind,
+        status: f.status,
+        attempts: f.attempts,
+        reason: f.lastError,
+        lastAttemptAt: f.sentAt,
+        nextRetryAt: f.status === 'temporary_failure' ? f.availableAt : null,
+      })),
+    }
   }
 
   private async invalidInvitationReason(job: MailJob) {
     const { kind, organisationId, invitationId } = job
+
+    if (kind === 'platform_admin_invite') {
+      if (!invitationId) return 'PLATFORM_INVITATION_INVALID'
+      const [row] = await this.db.$queryRaw<{ reason: string | null }[]>`
+        SELECT CASE
+          WHEN accepted_at IS NOT NULL THEN 'PLATFORM_INVITATION_ALREADY_USED'
+          WHEN revoked_at IS NOT NULL OR status = 'revoked' THEN 'PLATFORM_INVITATION_REVOKED'
+          WHEN expires_at <= clock_timestamp() THEN 'PLATFORM_INVITATION_EXPIRED'
+          WHEN status <> 'pending' THEN 'PLATFORM_INVITATION_INVALID'
+          ELSE NULL
+        END AS reason
+        FROM platform_admin_invitations
+        WHERE id = ${invitationId}::uuid`
+      return row ? row.reason : 'PLATFORM_INVITATION_INVALID'
+    }
 
     // Ordinary authentication emails are unaffected.
     if (kind !== 'invitation' && (!organisationId || !invitationId)) return null
@@ -270,7 +321,7 @@ export class AuthMail implements OnModuleInit, OnModuleDestroy {
               } })
               if (job.invitationId && job.organisationId) mirrors.push({ invitationId: job.invitationId,
                 organisationId: job.organisationId, status, providerMessageId: null, reason: invalidReason, sentAt: job.sentAt })
-              log.info({ event: 'mail.invitation_suppressed', job: 'auth-mail', reason: invalidReason })
+              log.info({ event: 'mail.invitation_suppressed', job: 'auth-mail', mailId: job.id, kind: job.kind, reason: invalidReason })
               return
             }
             if (this.stopped) return
@@ -279,19 +330,22 @@ export class AuthMail implements OnModuleInit, OnModuleDestroy {
               messageId: `<${job.id}@nthawi.tech>` })
             const rejected = (info.rejected ?? []).length
             const pending = (info.pending ?? []).length
+            const acceptedCount = (info.accepted ?? []).length
             const status: MailDeliveryStatus = rejected
               ? 'permanent_failure'
               : pending
                 ? (job.attempts >= MAX_ATTEMPTS ? 'exhausted' : 'temporary_failure')
-                : 'accepted'
-            const reason = rejected ? 'PROVIDER_REJECTED' : pending ? 'PROVIDER_DEFERRED' : null
+                : acceptedCount > 0
+                  ? 'accepted'
+                  : (job.attempts >= MAX_ATTEMPTS ? 'exhausted' : 'temporary_failure')
+            const reason = rejected ? 'PROVIDER_REJECTED' : pending ? 'PROVIDER_DEFERRED' : acceptedCount === 0 ? 'PROVIDER_NO_RECIPIENT_ACCEPTED' : null
             const providerMessageId = status === 'accepted' && typeof info.messageId === 'string' ? info.messageId.slice(0, 200) : null
             await this.db.authMail.update({ where: { id: job.id }, data: { status,
               providerMessageId, lastError: reason, acceptedAt: status === 'accepted' ? new Date() : null } })
             if (job.invitationId && job.organisationId) mirrors.push({ invitationId: job.invitationId,
               organisationId: job.organisationId, status, providerMessageId, reason, sentAt: job.sentAt })
-            if (status === 'accepted') log.info({ event: 'mail.provider_accepted', job: 'auth-mail' })
-            else log.warn({ event: 'mail.delivery_failed', job: 'auth-mail', status })
+            if (status === 'accepted') log.info({ event: 'mail.provider_accepted', job: 'auth-mail', mailId: job.id, kind: job.kind, attempts: job.attempts, providerAccepted: true })
+            else log.warn({ event: 'mail.delivery_failed', job: 'auth-mail', mailId: job.id, kind: job.kind, attempts: job.attempts, status, reason })
           } catch (error) {
             if (this.stopped) return
             const reason = failureReason(error)
@@ -302,7 +356,7 @@ export class AuthMail implements OnModuleInit, OnModuleDestroy {
             } })
             if (job.invitationId && job.organisationId) mirrors.push({ invitationId: job.invitationId,
               organisationId: job.organisationId, status, providerMessageId: null, reason, sentAt: job.sentAt })
-            log.warn({ event: 'mail.delivery_failed', job: 'auth-mail', status })
+            log.warn({ event: 'mail.delivery_failed', job: 'auth-mail', mailId: job.id, kind: job.kind, attempts: job.attempts, status, reason })
           }
         }))
       } finally {

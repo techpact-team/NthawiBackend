@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Ip, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common'
+import { Body, Controller, Delete, Get, HttpCode, Ip, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common'
 import { requireRole, Tenants } from '../../database/tenant'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
@@ -61,6 +61,10 @@ class EmployeeController {
   @Patch(':id/status') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Activate or deactivate an employee (owner only).' }) @ApiContractResponse(200, EmployeeResponse, 'Updated employee status.')
   status(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:StatusInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.employees.setActive(tx,c,id,input.active))
+  }
+  @Delete(':id') @HttpCode(204) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Permanently remove an employee, releasing their email association while preserving historical attendance and employeeCode reservations (owner only).' }) @ApiContractNoContent(204, 'Permanently removes personal identifiers and organisation access while preserving historical attendance and audit integrity.')
+  remove(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
+    return this.tenants.run(a.userId,org,(tx,c)=>this.employees.remove(tx,c,id))
   }
   @Get(':id/invitation') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Read authoritative invitation and email delivery status for an employee (owner only).' }) @ApiContractResponse(200, InvitationStatusResponse, 'Invitation state, database-clock expiry, last sending attempt, sanitised failure information and whether resend is permitted.')
   invitationStatus(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {

@@ -39,8 +39,9 @@ export class EmployeeInput {
   @IsEmail() @MaxLength(254) @Transform(({value}) => typeof value === 'string' ? value.trim().toLowerCase() : value) email!: string
   @ApiPropertyOptional({ maxLength: 40 })
   @IsOptional() @IsString() @MaxLength(40) phone?: string
-  @ApiProperty({ minLength: 1, maxLength: 50 })
-  @IsString() @Length(1,50) employeeCode!: string
+  @ApiPropertyOptional({ minLength: 1, maxLength: 50, description: 'Optional on creation; automatically generated (e.g. EMP-0001) when omitted. Existing identifiers cannot be overwritten via update.' })
+  @Transform(({value}) => typeof value === 'string' && value.trim() === '' ? undefined : typeof value === 'string' ? value.trim() : value)
+  @ValidateIf((_, v) => v !== undefined) @IsString() @Length(1,50) employeeCode?: string
   @ApiProperty({ minLength: 1, maxLength: 100 })
   @IsString() @Length(1,100) position!: string
   @ApiProperty({ enum: ['employee','supervisor'] })

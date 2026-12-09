@@ -41,6 +41,113 @@ async function lockOpenSession(tx: Tx, organisationId: string, employeeId: strin
   if (!open) return null
   return tx.attendanceSession.findUniqueOrThrow({ where: { id: open.id }, include: { shift: true } })
 }
+
+export async function findEligibleCheckInShift(tx: Tx, org: string, emp: string, workplaceId: string, at: Date) {
+  return tx.plannedShift.findFirst({
+    where: {
+      organisationId: org,
+      employeeId: emp,
+      workplaceId,
+      status: 'PLANNED',
+      scheduledEndAt: { gt: at },
+      scheduledStartAt: { lte: new Date(at.getTime() + 2 * 3600_000) },
+    },
+    orderBy: { scheduledStartAt: 'asc' },
+  })
+}
+
+export async function diagnoseNoCheckInShift(
+  tx: Tx,
+  org: string,
+  emp: string,
+  workplaceId: string,
+  siteDay: Date,
+  siteTimezone: string,
+  at: Date,
+): Promise<{ code: string; windowOpensAt?: Date; windowClosesAt?: Date }> {
+  const previousDay = new Date(siteDay.getTime() - 86400_000)
+  const nextDay = new Date(siteDay.getTime() + 86400_000)
+
+  const existingSession = await tx.attendanceSession.findFirst({
+    where: {
+      organisationId: org,
+      employeeId: emp,
+      OR: [
+        { sessionStatus: 'OPEN' },
+        { workplaceId, workDate: siteDay },
+      ],
+    },
+    select: { id: true },
+  })
+  if (existingSession) return { code: 'duplicate_check_in' }
+
+  const nearbyShifts = await tx.plannedShift.findMany({
+    where: {
+      organisationId: org,
+      employeeId: emp,
+      workplaceId,
+      status: 'PLANNED',
+      workDate: { gte: previousDay, lte: nextDay },
+    },
+    orderBy: { scheduledStartAt: 'asc' },
+  })
+
+  if (!nearbyShifts.length) {
+    const [activeSchedule] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT sa.id
+      FROM schedule_assignments sa
+      JOIN work_schedules s ON (s.organisation_id, s.id) = (sa.organisation_id, sa.schedule_id)
+      WHERE sa.organisation_id = ${org}::uuid
+        AND sa.employee_id = ${emp}::uuid
+        AND s.status = 'ACTIVE'
+        AND EXISTS (SELECT 1 FROM schedule_days sd WHERE sd.organisation_id = s.organisation_id AND sd.schedule_id = s.id AND sd.is_working_day)
+        AND (
+          ${siteDay}::date BETWEEN sa.effective_from AND COALESCE(sa.effective_to, 'infinity'::date)
+          OR ${previousDay}::date BETWEEN sa.effective_from AND COALESCE(sa.effective_to, 'infinity'::date)
+        )
+      LIMIT 1`
+    if (!activeSchedule) return { code: 'missing_schedule_assignment' }
+    return { code: 'no_scheduled_shift' }
+  }
+
+  const todayUpcoming = nearbyShifts.find(
+    s => s.workDate.getTime() === siteDay.getTime() && s.scheduledStartAt.getTime() > at.getTime() + 2 * 3600_000,
+  )
+  if (todayUpcoming) {
+    return {
+      code: 'clock_in_window_not_open',
+      windowOpensAt: new Date(todayUpcoming.scheduledStartAt.getTime() - 2 * 3600_000),
+      windowClosesAt: todayUpcoming.scheduledEndAt,
+    }
+  }
+
+  const [{ siteMidnight }] = await tx.$queryRaw<{ siteMidnight: Date }[]>`
+    SELECT (${siteDay}::date::timestamp AT TIME ZONE ${siteTimezone}) AS "siteMidnight"`
+
+  const todayClosed = nearbyShifts.find(
+    s => s.workDate.getTime() === siteDay.getTime() && s.scheduledEndAt <= at,
+  )
+  const overnightClosedToday = nearbyShifts.find(
+    s => s.workDate.getTime() === previousDay.getTime() && s.scheduledEndAt <= at && s.scheduledEndAt >= siteMidnight,
+  )
+  if (todayClosed || overnightClosedToday) {
+    return { code: 'clock_in_window_closed' }
+  }
+
+  const nextDayUpcoming = nearbyShifts.find(
+    s => s.workDate.getTime() === nextDay.getTime() && s.scheduledStartAt.getTime() <= at.getTime() + 24 * 3600_000,
+  )
+  if (nextDayUpcoming) {
+    return {
+      code: 'clock_in_window_not_open',
+      windowOpensAt: new Date(nextDayUpcoming.scheduledStartAt.getTime() - 2 * 3600_000),
+      windowClosesAt: nextDayUpcoming.scheduledEndAt,
+    }
+  }
+
+  return { code: 'no_scheduled_shift' }
+}
+
 @Injectable()
 export class Attendance {
   async receipt(tx:Tx,c:Workspace,id:string,byRequest:boolean) {
@@ -56,11 +163,11 @@ export class Attendance {
     const org=c.organisationId, method=credential.method
     // One locked statement supplies the employee, the policy and the database
     // instant used for every subsequent decision and receipt.
-    const [employee] = await tx.$queryRaw<(Pick<Employee, 'id' | 'employmentStartDate' | 'employmentEndDate'> & {policy:string; at:Date})[]>`
-      SELECT e.id, e.employment_start_date AS "employmentStartDate", e.employment_end_date AS "employmentEndDate",
+    const [employee] = await tx.$queryRaw<(Pick<Employee, 'id' | 'status' | 'employmentStartDate' | 'employmentEndDate'> & {policy:string; at:Date})[]>`
+      SELECT e.id, e.status, e.employment_start_date AS "employmentStartDate", e.employment_end_date AS "employmentEndDate",
         o.attendance_security AS policy, clock_timestamp()::timestamptz(3) AS at
       FROM employees e JOIN organisations o ON o.id=e.organisation_id
-      WHERE e.organisation_id=${org}::uuid AND e.membership_id=${c.membershipId}::uuid AND e.status='active'
+      WHERE e.organisation_id=${org}::uuid AND e.membership_id=${c.membershipId}::uuid AND e.status<>'removed'
       FOR UPDATE OF e FOR SHARE OF o`
     if (!employee) throw new ForbiddenException()
     const emp = employee.id
@@ -86,7 +193,8 @@ export class Attendance {
       return receipt
     }
     const reject=(code:string,result='REJECTED',detail?:string)=>persist(result,{success:false,attemptId,clientRequestId,verificationStatus:result,
-      error:{code,message:rejectionMessage(code),...(detail && {detail}),canRetry:!['invalid_workplace_configuration','credential_pending','credential_revoked'].includes(code),canRequestCorrection:true}},code)
+      error:{code,message:rejectionMessage(code),...(detail && {detail}),canRetry:!['invalid_workplace_configuration','credential_pending','credential_revoked','device_registration_required','inactive_employee','missing_schedule_assignment'].includes(code),canRequestCorrection:true}},code)
+    if (employee.status !== 'active') return reject('inactive_employee')
     // The open check-in is locked before the site read: reconciliation closes
     // stale sessions independently of the employee row lock.
     const open=action==='CHECK_OUT' ? await timed('open_session_lock',()=>lockOpenSession(tx,org,emp)) : null
@@ -132,10 +240,13 @@ export class Attendance {
       await closeMissing(tx,org,emp)
     })
     if(action==='CHECK_IN') {
-      shift=await timed('shift_selection',()=>tx.plannedShift.findFirst({where:{organisationId:org,employeeId:emp,workplaceId:site.id,status:'PLANNED',
-        scheduledEndAt:{gt:at},scheduledStartAt:{lte:new Date(at.getTime()+2*3600_000)}},orderBy:{scheduledStartAt:'asc'}}))
+      shift=await timed('shift_selection',()=>findEligibleCheckInShift(tx,org,emp,site.id,at))
+      if (!shift) {
+        const diagnosis=await diagnoseNoCheckInShift(tx,org,emp,site.id,site.day,site.timezone,at)
+        return reject(diagnosis.code)
+      }
     } else if(open && open.workplaceId===site.id && open.shift.scheduledEndAt.getTime()+90*60_000>=at.getTime()) shift=open.shift
-    if(!shift) return reject(action==='CHECK_OUT'?'no_open_check_in':'no_eligible_shift')
+    if(!shift) return reject('no_open_check_in')
     if(!validWorkplaceBoundary(site)) return reject('invalid_workplace_configuration','REVIEW_REQUIRED')
     if(!freshCapture(location.capturedAt,at)) return reject('stale_location','REVIEW_REQUIRED')
     const [geo]=await timed('postgis_distance',()=>tx.$queryRaw<{distance:number}[]>`SELECT ST_Distance(
@@ -162,11 +273,17 @@ export class Attendance {
   }
 }
 
-function rejectionMessage(code:string) {
+export function rejectionMessage(code:string) {
   const messages:Record<string,string>={
     attendance_verification_failed:'Personal attendance verification failed.',
     credential_pending:'Your attendance credential is awaiting approval.',
     credential_revoked:'Your attendance credential has been revoked.',
+    device_registration_required:'Register and obtain employer approval for an attendance device before clocking in.',
+    inactive_employee:'Your employee profile is inactive in this organisation.',
+    missing_schedule_assignment:'No work schedule is assigned to your profile.',
+    no_scheduled_shift:'You have no scheduled shift for this period.',
+    clock_in_window_not_open:'Your clock-in window is not open yet.',
+    clock_in_window_closed:'The clock-in window for this shift has closed.',
     invalid_qr:'The workplace QR code was not recognised.',invalid_pin:'The workplace PIN was not accepted.',
     workplace_not_assigned:'This workplace is not assigned.', employment_inactive:'Employment is inactive for this work date.',
     no_eligible_shift:'No eligible shift was found.',no_open_check_in:'No eligible open check-in was found.',

@@ -90,7 +90,7 @@ describe('attendance personal credential policy', () => {
 
     // Shared login credentials alone cannot authorise attendance once the policy is on.
     const unenrolled=await attempt(qr,randomUUID())
-    expect(unenrolled.body).toMatchObject({success:false,error:{code:'attendance_verification_failed'}})
+    expect(unenrolled.body).toMatchObject({success:false,error:{code:'device_registration_required'}})
     const sharedLogin=await login(worker.email)
     const shared=await request(app.getHttpServer()).post(`${root}/attendance/attempts`)
       .set(headers()).set('Cookie',sharedLogin).send({action:'CHECK_IN',clientRequestId:randomUUID(),credential:qr,location}).expect(201)

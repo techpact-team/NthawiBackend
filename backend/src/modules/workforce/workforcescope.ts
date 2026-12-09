@@ -8,12 +8,16 @@ export async function allowance(tx: Tx, c: Workspace, kind: 'employee'|'workplac
   const bound = kind === 'employee' ? sub.plan.employeeLimit : sub.plan.workplaceLimit
   if (bound === null) return
   const where = { organisationId:c.organisationId }
-  const count = kind === 'employee' ? await tx.employee.count({ where:{ ...where,status:{not:'deactivated'} } })
+  const count = kind === 'employee' ? await tx.employee.count({ where:{ ...where,status:{notIn:['deactivated','removed']} } })
     : await tx.workplace.count({ where:{ ...where,status:'active' } })
   if (count >= bound) throw new ConflictException()
 }
-export async function localDate(tx: Tx, c: Workspace) {
-  const [row] = await tx.$queryRaw<{day:Date}[]>`SELECT (now() AT TIME ZONE timezone)::date AS day FROM organisations WHERE id=${c.organisationId}::uuid`
+export async function localDate(tx: Tx, c: Workspace, timezone?: string) {
+  if (timezone) {
+    const [row] = await tx.$queryRaw<{day:Date}[]>`SELECT (clock_timestamp() AT TIME ZONE ${timezone})::date AS day`
+    return row.day
+  }
+  const [row] = await tx.$queryRaw<{day:Date}[]>`SELECT (clock_timestamp() AT TIME ZONE timezone)::date AS day FROM organisations WHERE id=${c.organisationId}::uuid`
   return row.day
 }
 export function effective(day: Date) {

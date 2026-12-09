@@ -16,9 +16,9 @@ export async function reviewScope(tx:Tx,c:Workspace) {
 }
 
 export async function lockEmployee(tx:Tx,c:Workspace,id:string) {
-  const [employee]=await tx.$queryRaw<{membershipId:string|null;replacementRequestedAt:Date|null;status:string;email:string}[]>`
+  const [employee]=await tx.$queryRaw<{membershipId:string|null;replacementRequestedAt:Date|null;status:string;email:string|null}[]>`
     SELECT membership_id AS "membershipId",replacement_requested_at AS "replacementRequestedAt",status,email
-    FROM employees WHERE organisation_id=${c.organisationId}::uuid AND id=${id}::uuid FOR UPDATE`
+    FROM employees WHERE organisation_id=${c.organisationId}::uuid AND id=${id}::uuid AND status<>'removed' FOR UPDATE`
   if (!employee) throw new NotFoundException()
   return employee
 }
@@ -49,7 +49,7 @@ export async function generateRegistration(tx:Tx,c:Workspace,employeeId:string,i
   if (identityVerified!==true) throw new BadRequestException()
   const employee=await supervisedEmployee(tx,c,employeeId)
   const invited=employee.status==='invited' && !employee.membershipId
-  if (invited && await tx.user.findFirst({where:{id:c.userId,email:employee.email},select:{id:true}})) throw new ForbiddenException()
+  if (invited && employee.email && await tx.user.findFirst({where:{id:c.userId,email:employee.email},select:{id:true}})) throw new ForbiddenException()
   if (!invited && (!employee.membershipId || employee.status!=='active')) throw new ForbiddenException()
   const scope={organisationId:c.organisationId,employeeId}
   const prior=await tx.personalCredential.findFirst({where:{...scope,status:{in:['approved','revoked']}},select:{id:true}})

@@ -64,22 +64,50 @@ model AuthToken {
 }
 
 model PlatformAuthAudit {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId String? @map("user_id") @db.Uuid
-  action String
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId       String?  @map("user_id") @db.Uuid
+  actorUserId  String?  @map("actor_user_id") @db.Uuid
+  targetUserId String?  @map("target_user_id") @db.Uuid
+  action       String
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  @@index([createdAt(sort: Desc)])
   @@map("platform_auth_audit")
 }
 
 model PlatformAdmin {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId String @unique @map("user_id") @db.Uuid
-  user User @relation(fields:[userId],references:[id],onDelete:Restrict)
-  status String @default("ACTIVE")
-  encryptedSecret String @map("encrypted_secret")
-  lastCounter BigInt @default(-1) @map("last_counter")
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId          String    @unique @map("user_id") @db.Uuid
+  user            User      @relation(fields:[userId],references:[id],onDelete:Restrict)
+  status          String    @default("ACTIVE")
+  encryptedSecret String?   @map("encrypted_secret")
+  lastCounter     BigInt    @default(-1) @map("last_counter")
+  invitedBy       String?   @map("invited_by") @db.Uuid
+  activatedAt     DateTime? @map("activated_at") @db.Timestamptz(3)
+  revokedAt       DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   @@map("platform_admins")
+}
+
+model PlatformAdminInvitation {
+  id                     String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email                  String
+  fullName               String    @map("full_name")
+  invitedBy              String?   @map("invited_by") @db.Uuid
+  tokenHash              String    @unique @map("token_hash")
+  kind                   String
+  status                 String    @default("pending")
+  expiresAt              DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt             DateTime? @map("accepted_at") @db.Timestamptz(3)
+  revokedAt              DateTime? @map("revoked_at") @db.Timestamptz(3)
+  userId                 String?   @map("user_id") @db.Uuid
+  encryptedPendingSecret String?   @map("encrypted_pending_secret")
+  emailVerifiedAt        DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  @@index([email, status])
+  @@map("platform_admin_invitations")
 }
 
 model AuthMail {
@@ -114,6 +142,7 @@ model Organisation {
   currency String @default("MWK")
   logoKey String? @map("logo_key")
   status String @default("ACTIVE")
+  nextEmployeeNumber Int @default(1) @map("next_employee_number")
   onboardingCompletedAt DateTime? @map("onboarding_completed_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -200,13 +229,14 @@ model Employee {
   employeeCode String @map("employee_number")
   replacementRequestedAt DateTime? @map("replacement_requested_at") @db.Timestamptz(3)
   fullName String @map("full_name")
-  email String
+  email String?
   phone String?
   position String @map("job_title")
   role String @default("employee")
   employmentStartDate DateTime @default(dbgenerated("CURRENT_DATE")) @map("employment_start_date") @db.Date
   employmentEndDate DateTime? @map("employment_end_date") @db.Date
   status String @default("invited")
+  removedAt DateTime? @map("removed_at") @db.Timestamptz(3)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   assignments EmployeeWorkplace[]
@@ -216,7 +246,7 @@ model Employee {
   @@unique([organisationId,id])
   @@unique([organisationId,membershipId])
   @@unique([organisationId,employeeCode])
-  @@unique([organisationId,email])
+  @@index([organisationId,status])
   @@map("employees")
 }
 
@@ -370,6 +400,7 @@ model PlannedShift {
   @@unique([organisationId,employeeId,workplaceId,id])
   @@index([organisationId,workplaceId,workDate])
   @@index([organisationId,employeeId,workplaceId,scheduledStartAt])
+  @@index([organisationId,scheduledStartAt])
   @@map("planned_shifts")
 }
 
@@ -478,6 +509,7 @@ model AttendanceSession {
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
   @@index([organisationId,workDate,sessionStatus])
   @@index([organisationId,employeeId,plannedShiftId])
+  @@index([organisationId,workDate,employeeId])
   @@map("attendance_sessions")
 }
 model AttendanceEvent {
@@ -530,6 +562,8 @@ model AttendanceCorrection {
   reviewedBy String? @map("reviewed_by") @db.Uuid
   reviewComment String? @map("review_comment")
   reviewedAt DateTime? @map("reviewed_at") @db.Timestamptz(3)
+  clientRequestId String? @map("client_request_id") @db.Uuid
+  requestFingerprint String? @map("request_fingerprint")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@unique([organisationId,employeeId,workplaceId,plannedShiftId,id])
   @@index([organisationId,status,createdAt])

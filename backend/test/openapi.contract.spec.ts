@@ -55,10 +55,10 @@ describe('generated OpenAPI contract completeness', () => {
 
   afterAll(async () => { await app?.close() })
 
-  it('keeps all 84 operations in sync with Nest route metadata', () => {
+  it('keeps all 102 operations in sync with Nest route metadata', () => {
     const actual = operations(runtime).map(item => item.key)
     const checkedIn = operations(saved).map(item => item.key)
-    expect(actual).toHaveLength(85)
+    expect(actual).toHaveLength(102)
     expect(saved).toEqual(JSON.parse(JSON.stringify(runtime)))
     expect(checkedIn).toEqual(actual)
   })
@@ -154,7 +154,7 @@ describe('generated OpenAPI contract completeness', () => {
       const properties = model.properties ?? {}
       for (const [fieldName, field] of Object.entries(properties)) {
         if (field.nullable && field.type === 'object') {
-          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|AttendanceContextResponse\.(workplace|schedule|scheduleDay|openSession))$/)
+          expect(`${name}.${fieldName}`).toMatch(/^(WorkplaceResponse\.credentials|PlatformAuthAuditResponse\.metadata|AttendanceContextResponse\.(workplace|schedule|scheduleDay|openSession))$/)
         }
         if (field.nullable) {
           const optionalNullable = name === 'EmployeeInput' || name === 'CorrectionHistoryItemResponse' && fieldName === 'note' ||
@@ -265,8 +265,11 @@ describe('generated OpenAPI contract completeness', () => {
       'POST /api/v1/auth/reset-password', 'POST /api/v1/auth/verify-email', 'GET /api/v1/plans',
       'POST /api/v1/auth/invitation', 'POST /api/v1/auth/accept-invitation',
       'POST /api/v1/platform/auth/login',
+      'POST /api/v1/platform/auth/invitations/preview', 'POST /api/v1/platform/auth/invitations/enrol',
+      'POST /api/v1/platform/auth/invitations/activate', 'POST /api/v1/platform/auth/forgot-password',
+      'POST /api/v1/platform/auth/reset-password',
     ])
-    const emptySuccesses = new Set(['AuthController_register', 'AuthController_recover', 'SchedulesController_archive'])
+    const emptySuccesses = new Set(['AuthController_register', 'AuthController_recover', 'PlatformAuthController_recover', 'SchedulesController_archive'])
     for (const { key, operation } of operations(saved)) {
       const responses = operation.responses ?? {}
       const successCodes = Object.keys(responses).filter(status => status.startsWith('2'))
@@ -292,6 +295,7 @@ describe('generated OpenAPI contract completeness', () => {
       'GET /api/v1/organisations/{org}/attendance', 'GET /api/v1/organisations/{org}/attendance/live',
       'GET /api/v1/organisations/{org}/attendance/records', 'GET /api/v1/organisations/{org}/timesheets',
       'GET /api/v1/organisations/{org}/attendance-attempts', 'GET /api/v1/organisations/{org}/dashboard/summary',
+      'GET /api/v1/organisations/{org}/dashboard/analytics',
       'GET /api/v1/organisations/{org}/reports/attendance', 'GET /api/v1/organisations/{org}/reports/punctuality',
       'GET /api/v1/organisations/{org}/reports/working-hours', 'GET /api/v1/organisations/{org}/reports/export',
       'POST /api/v1/organisations/{org}/exports',

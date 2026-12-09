@@ -11,8 +11,9 @@ import { Employees } from '../workforce/employees.service'
 import { Workplaces } from '../workforce/workplaces.service'
 import { WorkforceModule } from '../workforce/workforce.module'
 import { Schedules, SchedulesModule } from '../schedules/schedules.module'
-import { Attendance, closeMissing, self } from './attendance.service'
+import { Attendance, closeMissing, diagnoseNoCheckInShift, findEligibleCheckInShift, rejectionMessage, self } from './attendance.service'
 import { statusFields } from './personal-credentials'
+import { deviceRegistrationSummary, sanitizeEmployeeCredential } from './employee-readiness'
 import { timed } from '../../common/timing'
 import { record } from './records'
 import { AttemptInput } from './attempt.dto'
@@ -58,20 +59,32 @@ export class Register {
     await generateShifts(tx,c.organisationId,employeeId ?? null)
     const shifts=await tx.plannedShift.findMany({where:{organisationId:c.organisationId,employeeId,workplaceId:q.workplaceId,
       workplace:!personal && c.role==='SUPERVISOR'?await workplaceScope(tx,c):undefined,
-      scheduledStartAt:{gte,lt}},include:{session:true},orderBy:[{scheduledStartAt:'desc'},{id:'asc'}]})
+      status:'PLANNED',scheduledStartAt:{gte,lt}},include:{session:true},orderBy:[{scheduledStartAt:'desc'},{id:'asc'}]})
     const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit'})
     return shifts.map(s=>({...record(s,s.session,serverNow),reportDate:calendar.format(s.scheduledStartAt)}))
   }
   async context(tx:Tx,c:Workspace) {
-    // One statement replaces the separate organisation, local-date and clock
-    // round trips that this endpoint used to make.
+    // One statement resolves the organisation, assigned workplace timezone (when active),
+    // local calendar boundaries, and authoritative server clock.
     const [meta]=await timed('context_meta',()=>tx.$queryRaw<{
-      day:Date;at:Date;gte:Date;lt:Date;id:string;name:string;slug:string;timezone:string;attendanceSecurity:string}[]>`
-      SELECT (now() AT TIME ZONE timezone)::date AS day, clock_timestamp()::timestamptz(3) AS at,
-        ((now() AT TIME ZONE timezone)::date::timestamp AT TIME ZONE timezone) AS gte,
-        (((now() AT TIME ZONE timezone)::date+1)::timestamp AT TIME ZONE timezone) AS lt,
-        id, name, slug, timezone, attendance_security AS "attendanceSecurity"
-      FROM organisations WHERE id=${c.organisationId}::uuid`)
+      day:Date;at:Date;gte:Date;lt:Date;id:string;name:string;slug:string;timezone:string;effectiveTimezone:string;attendanceSecurity:string}[]>`
+      SELECT (clock_timestamp() AT TIME ZONE COALESCE(site.timezone, o.timezone))::date AS day,
+        clock_timestamp()::timestamptz(3) AS at,
+        ((clock_timestamp() AT TIME ZONE COALESCE(site.timezone, o.timezone))::date::timestamp AT TIME ZONE COALESCE(site.timezone, o.timezone)) AS gte,
+        (((clock_timestamp() AT TIME ZONE COALESCE(site.timezone, o.timezone))::date+1)::timestamp AT TIME ZONE COALESCE(site.timezone, o.timezone)) AS lt,
+        o.id, o.name, o.slug, o.timezone, COALESCE(site.timezone, o.timezone) AS "effectiveTimezone",
+        o.attendance_security AS "attendanceSecurity"
+      FROM organisations o
+      LEFT JOIN LATERAL (
+        SELECT w.timezone
+        FROM employees e
+        JOIN employee_workplaces ew ON (ew.organisation_id, ew.employee_id) = (e.organisation_id, e.id) AND ew.is_primary
+        JOIN workplaces w ON (w.organisation_id, w.id) = (ew.organisation_id, ew.workplace_id) AND w.status='active'
+        WHERE e.organisation_id = o.id AND e.membership_id = ${c.membershipId}::uuid AND e.status = 'active'
+          AND (clock_timestamp() AT TIME ZONE w.timezone)::date BETWEEN ew.effective_from AND COALESCE(ew.effective_to, 'infinity'::date)
+        LIMIT 1
+      ) site ON true
+      WHERE o.id=${c.organisationId}::uuid`)
     const day=meta.day, clock=meta.at
     const employeeContext={...c,role:'EMPLOYEE'}
     const [employee]=await timed('context_employee',()=>this.employees.list(tx,employeeContext,undefined,day))
@@ -86,16 +99,97 @@ export class Register {
       dayOfWeek,isRestDay:!workingDay,startTime:workingDay?.startTime ?? null,
       endTime:workingDay?.endTime ?? null,endsNextDay:workingDay?.endsNextDay ?? false,
     } : null
-    const period={gte:meta.gte,lt:meta.lt,timezone:org.timezone,serverNow:clock}
+    const period={gte:meta.gte,lt:meta.lt,timezone:meta.effectiveTimezone,serverNow:clock}
     const records=await timed('context_records',()=>this.rows(tx,c,{from:date,to:date},true,period,employee.id))
     const open=await timed('context_open_session',()=>tx.attendanceSession.findFirst({where:{organisationId:c.organisationId,employeeId:employee.id,
       sessionStatus:'OPEN',shift:{scheduledEndAt:{gte:new Date(+clock-90*60_000)}}},include:{shift:true}}))
+    // Surface an ongoing overnight shift that started yesterday if not already in today's records.
+    const overnightActive=await tx.plannedShift.findFirst({
+      where:{organisationId:c.organisationId,employeeId:employee.id,status:'PLANNED',
+        workDate:new Date(day.getTime()-86400_000),scheduledEndAt:{gt:clock},scheduledStartAt:{lt:meta.gte}},
+      include:{session:true},
+    })
+    if (overnightActive && !records.some(r=>r.plannedShiftId===overnightActive.id)) {
+      const calendar=new Intl.DateTimeFormat('en-CA',{timeZone:meta.effectiveTimezone,year:'numeric',month:'2-digit',day:'2-digit'})
+      records.push({...record(overnightActive,overnightActive.session,clock),reportDate:calendar.format(overnightActive.scheduledStartAt)})
+    }
     // Credentials and readiness travel with the context so the clock screen no
     // longer needs a second tenant transaction to read /attendance/security/me.
-    const credentials=await timed('context_credentials',()=>tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
+    const rawCredentials=await timed('context_credentials',()=>tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
       select:statusFields,orderBy:{createdAt:'desc'}}))
+    const credentials=rawCredentials.map(sanitizeEmployeeCredential)
+    const deviceRegistration=deviceRegistrationSummary(employee,org.attendanceSecurity,credentials)
+    const clockInEligibility=await this.evaluateEligibility(tx,c.organisationId,employee,site ?? null,day,meta.effectiveTimezone,clock,open,deviceRegistration)
     return {employee,workplace:site ?? null,schedule:schedule ?? null,scheduleDay,organisation:{...org,pinLength:5,allowPinEntry:true},
-      date,records,credentials,openSession:open?record(open.shift,open,clock):null}
+      date,records,credentials,deviceRegistration,clockInEligibility,openSession:open?record(open.shift,open,clock):null}
+  }
+
+  private async evaluateEligibility(
+    tx: Tx,
+    organisationId: string,
+    employee: { id: string; status: string; employmentStartDate: string; employmentEndDate: string | null },
+    site: { id: string; status: string } | null,
+    day: Date,
+    timezone: string,
+    at: Date,
+    open: { workplaceId: string; shift: { scheduledEndAt: Date } } | null,
+    deviceRegistration: ReturnType<typeof deviceRegistrationSummary>,
+  ) {
+    if (employee.status !== 'active') {
+      return { eligible: false, action: null, code: 'inactive_employee', message: rejectionMessage('inactive_employee'), windowOpensAt: null, windowClosesAt: null }
+    }
+    if (open) {
+      return {
+        eligible: true,
+        action: 'CHECK_OUT',
+        code: null,
+        message: null,
+        windowOpensAt: null,
+        windowClosesAt: new Date(open.shift.scheduledEndAt.getTime() + 90 * 60_000).toISOString(),
+      }
+    }
+    if (!site || site.status !== 'active') {
+      return { eligible: false, action: null, code: 'workplace_not_assigned', message: rejectionMessage('workplace_not_assigned'), windowOpensAt: null, windowClosesAt: null }
+    }
+    const dayStr = day.toISOString().slice(0, 10)
+    if (employee.employmentStartDate > dayStr || (employee.employmentEndDate && employee.employmentEndDate < dayStr)) {
+      return { eligible: false, action: null, code: 'employment_inactive', message: rejectionMessage('employment_inactive'), windowOpensAt: null, windowClosesAt: null }
+    }
+    if (deviceRegistration.deviceRequired && !deviceRegistration.canClockInWithDevice) {
+      const code = deviceRegistration.status === 'pending' && deviceRegistration.detail === 'pending_approval'
+        ? 'credential_pending'
+        : deviceRegistration.status === 'revoked'
+          ? 'credential_revoked'
+          : 'device_registration_required'
+      return { eligible: false, action: null, code, message: rejectionMessage(code), windowOpensAt: null, windowClosesAt: null }
+    }
+    const shift = await findEligibleCheckInShift(tx, organisationId, employee.id, site.id, at)
+    if (shift) {
+      const recorded = await tx.attendanceSession.findFirst({
+        where: { organisationId, employeeId: employee.id, OR: [{ plannedShiftId: shift.id }, { sessionStatus: 'OPEN' }] },
+        select: { id: true },
+      })
+      if (recorded) {
+        return { eligible: false, action: null, code: 'duplicate_check_in', message: rejectionMessage('duplicate_check_in'), windowOpensAt: null, windowClosesAt: null }
+      }
+      return {
+        eligible: true,
+        action: 'CHECK_IN',
+        code: null,
+        message: null,
+        windowOpensAt: new Date(shift.scheduledStartAt.getTime() - 2 * 3600_000).toISOString(),
+        windowClosesAt: shift.scheduledEndAt.toISOString(),
+      }
+    }
+    const diagnosis = await diagnoseNoCheckInShift(tx, organisationId, employee.id, site.id, day, timezone, at)
+    return {
+      eligible: false,
+      action: null,
+      code: diagnosis.code,
+      message: rejectionMessage(diagnosis.code),
+      windowOpensAt: diagnosis.windowOpensAt?.toISOString() ?? null,
+      windowClosesAt: diagnosis.windowClosesAt?.toISOString() ?? null,
+    }
   }
   @Interval(300_000)
   async reconcile() {
@@ -134,7 +228,7 @@ class AttendanceController {
   byId(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.attendance.receipt(tx,c,id,false))
   }
-  @Get('attendance/me/today') @ApiOrganisationPath() @ApiOperation({ summary: 'Read the current employee’s attendance readiness, workplace and schedule context.' }) @ApiContractResponse(200, AttendanceContextResponse, 'Current employee, assigned workplace and schedule for the organisation-local date. Missing assignments are null.')
+  @Get('attendance/me/today') @ApiOrganisationPath() @ApiOperation({ summary: 'Read the current employee’s attendance readiness, device registration status, eligibility, workplace and schedule context.' }) @ApiContractResponse(200, AttendanceContextResponse, 'Current employee, assigned workplace, schedule, device registration status and clock-in eligibility for the local date.')
   context(@Actor() a:Identity,@Param('org') org:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.register.context(tx,c))
   }

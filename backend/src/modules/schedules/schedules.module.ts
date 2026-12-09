@@ -7,7 +7,7 @@ import { Database } from '../../database/database.module'
 import type { Identity } from '../auth/auth.service'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import { effective, localDate } from '../workforce/workforcescope'
-import { generateShifts } from './shifts'
+import { generateShifts, reconcileFutureShifts } from './shifts'
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
@@ -73,10 +73,19 @@ export class Schedules {
       return {dayOfWeek,startTime,endTime,endsNextDay,breakMinutes:hours.breakMinutes}
     })
     const data={name:input.name,graceMinutes:input.graceMinutes}
-    const s=id ? await tx.workSchedule.update({where:{id,organisationId:c.organisationId,status:'ACTIVE'},data:{...data,version:{increment:1}}})
-      : await tx.workSchedule.create({data:{...data,organisationId:c.organisationId}})
+    let s
+    if (id) {
+      await tx.$queryRaw`SELECT id FROM work_schedules WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid AND status='ACTIVE' FOR UPDATE`
+      s = await tx.workSchedule.update({where:{id,organisationId:c.organisationId,status:'ACTIVE'},data:{...data,version:{increment:1}}})
+    } else {
+      s = await tx.workSchedule.create({data:{...data,organisationId:c.organisationId}})
+    }
     await tx.scheduleDay.deleteMany({where:{organisationId:c.organisationId,scheduleId:s.id}})
     await tx.scheduleDay.createMany({data:days.map(day=>({...day,organisationId:c.organisationId,scheduleId:s.id}))})
+    if (id) {
+      await reconcileFutureShifts(tx, c.organisationId, { scheduleId: s.id, includeStartedToday: false })
+      await generateShifts(tx, c.organisationId)
+    }
     await audit(tx,c,'schedule.saved',s.id)
     return (await this.list(tx,c,s.id))[0]
   }

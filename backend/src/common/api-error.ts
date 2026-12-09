@@ -19,6 +19,18 @@ const errors = {
   INVITATION_INVALID: [400, 'This invitation link is not valid.'],
   INVITATION_REVOKED: [409, 'This invitation was replaced. Use the newest invitation or ask your employer to resend it.'],
   INVITATION_ALREADY_USED: [409, 'This invitation has already been used. Sign in instead.'],
+  INACTIVE_EMPLOYEE: [403, 'Your employee profile is not active in this organisation.'],
+  DEVICE_REGISTRATION_REQUIRED: [403, 'Register an attendance device and await employer approval before clocking in.'],
+  CORRECTION_REQUEST_CONFLICT: [409, 'This request ID was already used for a different correction.'],
+  CORRECTION_ALREADY_PENDING: [409, 'A pending correction request already exists for this shift.'],
+  NO_SHIFT_FOR_CORRECTION: [404, 'No scheduled shift was found for this date.'],
+  EMPLOYEE_HAS_ACTIVE_DEPENDENCIES: [409, 'Resolve open attendance sessions and pending correction requests before permanently removing this employee.'],
+  PLATFORM_INVITATION_INVALID: [400, 'This administrator invitation link is not valid.'],
+  PLATFORM_INVITATION_EXPIRED: [400, 'This administrator invitation has expired. Request a new invitation.'],
+  PLATFORM_INVITATION_REVOKED: [409, 'This administrator invitation is no longer active.'],
+  PLATFORM_INVITATION_ALREADY_USED: [409, 'This administrator invitation has already been used.'],
+  PLATFORM_ADMIN_EXISTS: [409, 'This user is already an active platform administrator.'],
+  LAST_ADMIN_PROTECTED: [409, 'The last operational platform administrator cannot be suspended or revoked.'],
   RATE_LIMITED: [429, 'Too many attempts. Try again later.'],
 } as const
 export const securityErrorCodes=Object.keys(errors)

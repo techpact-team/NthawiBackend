@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { securityErrorCodes } from './api-error'
-import { registrationStates } from '../modules/attendance/employee-readiness'
+import { deviceRegistrationStatuses, registrationStates } from '../modules/attendance/employee-readiness'
 
 export class ApiErrorDetailResponse {
   @ApiProperty({ enum: ['INVALID_INPUT', 'UNAUTHENTICATED', 'FORBIDDEN', 'NOT_FOUND', 'CONFLICT', 'TOO_LARGE', 'UNAVAILABLE', 'REQUEST_TIMEOUT','SERVER_ERROR',...securityErrorCodes] })
@@ -270,7 +270,13 @@ export class AcceptedAttendanceReceiptResponse {
 }
 
 export class AttendanceRejectionErrorResponse {
-  @ApiProperty({ enum: ['attendance_verification_failed','credential_pending','credential_revoked','invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin', 'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy', 'invalid_workplace_configuration', 'duplicate_check_in'] })
+  @ApiProperty({ enum: [
+    'attendance_verification_failed', 'credential_pending', 'credential_revoked', 'device_registration_required',
+    'inactive_employee', 'missing_schedule_assignment', 'no_scheduled_shift', 'clock_in_window_not_open', 'clock_in_window_closed',
+    'invalid_qr', 'workplace_not_assigned', 'employment_inactive', 'rate_limited', 'invalid_pin',
+    'no_open_check_in', 'no_eligible_shift', 'stale_location', 'outside_boundary', 'low_accuracy',
+    'invalid_workplace_configuration', 'duplicate_check_in',
+  ] })
   code!: string
   @ApiPropertyOptional({description:'Safe explanation; absent on historical receipts.'}) message?:string
   @ApiPropertyOptional({ enum: ['uncertainty_over_limit','boundary_overlap','assertion_required','session_missing','challenge_missing_or_expired','challenge_payload_mismatch',
@@ -319,8 +325,40 @@ export class AttendanceScheduleDayResponse {
   @ApiProperty({ description: 'The shift ends on the next local calendar date. False on rest days.' }) endsNextDay!: boolean
 }
 
+export class DeviceRegistrationStatusResponse {
+  @ApiProperty({ enum: [...deviceRegistrationStatuses], description: 'Authoritative frontend display status.' })
+  status!: string
+  @ApiProperty({ enum: [...registrationStates], description: 'Granular underlying device registration workflow state.' })
+  detail!: string
+  @ApiProperty({ enum: ['optional', 'required', 'required_non_backup'] })
+  policy!: string
+  @ApiProperty()
+  deviceRequired!: boolean
+  @ApiProperty()
+  canClockInWithDevice!: boolean
+  @ApiProperty({ type: 'string', nullable: true })
+  approvedDeviceReference!: string | null
+  @ApiProperty({ type: 'string', nullable: true })
+  revocationReason!: string | null
+}
+
+export class ClockInEligibilityResponse {
+  @ApiProperty()
+  eligible!: boolean
+  @ApiProperty({ type: 'string', enum: ['CHECK_IN', 'CHECK_OUT'], nullable: true })
+  action!: string | null
+  @ApiProperty({ type: 'string', nullable: true })
+  code!: string | null
+  @ApiProperty({ type: 'string', nullable: true })
+  message!: string | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  windowOpensAt!: string | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true })
+  windowClosesAt!: string | null
+}
+
 export class AttendanceContextResponse {
-  @ApiProperty({format:'date',description:'Current date in the organisation timezone.'}) date!:string
+  @ApiProperty({format:'date',description:'Current date in the active workplace or organisation timezone.'}) date!:string
   @ApiProperty({type:[AttendanceRecordResponse]}) records!:AttendanceRecordResponse[]
   @ApiProperty({type:AttendanceRecordResponse,nullable:true}) openSession!:AttendanceRecordResponse|null
   @ApiProperty({ type: EmployeeResponse }) employee!: EmployeeResponse
@@ -329,8 +367,12 @@ export class AttendanceContextResponse {
   @ApiProperty({ type: AttendanceScheduleDayResponse, nullable: true, description: 'Current roster hours for date, independent of attendance records. Null without an active schedule.' })
   scheduleDay!: AttendanceScheduleDayResponse | null
   @ApiProperty({ type: AttendanceOrganisationContextResponse }) organisation!: AttendanceOrganisationContextResponse
-  @ApiProperty({ type: [CredentialStatusSummary], description: 'Own personal credential states, newest first. Reading this endpoint is sufficient for onboarding readiness.' })
+  @ApiProperty({ type: [CredentialStatusSummary], description: 'Own personal credential states, newest first. Reviewer internal IDs are omitted.' })
   credentials!: CredentialStatusSummary[]
+  @ApiProperty({ type: DeviceRegistrationStatusResponse })
+  deviceRegistration!: DeviceRegistrationStatusResponse
+  @ApiProperty({ type: ClockInEligibilityResponse })
+  clockInEligibility!: ClockInEligibilityResponse
 }
 
 export class CorrectionHistoryItemResponse {
@@ -386,6 +428,90 @@ export class DashboardSummaryResponse {
 export class DashboardTrendResponse extends DashboardSummaryResponse {
   @ApiProperty({ format: 'date' }) date!: string
   @ApiProperty({ format: 'uuid' }) workplaceId!: string
+}
+
+export class DashboardRangeResponse {
+  @ApiProperty({ format: 'date' }) from!: string
+  @ApiProperty({ format: 'date' }) to!: string
+  @ApiProperty() timezone!: string
+}
+
+export class WorkforceWorkplaceDistributionResponse {
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) workplaceId!: string | null
+  @ApiProperty() workplaceName!: string
+  @ApiProperty({ type: 'integer', minimum: 0 }) total!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) active!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) invited!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) awaitingActivation!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) deactivated!: number
+}
+
+export class WorkforceAnalyticsResponse {
+  @ApiProperty({ type: 'integer', minimum: 0 }) total!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) active!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) invited!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) awaitingActivation!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) deactivated!: number
+  @ApiProperty({ type: [WorkforceWorkplaceDistributionResponse] }) byWorkplace!: WorkforceWorkplaceDistributionResponse[]
+}
+
+export class AttendanceAnalyticsResponse extends DashboardSummaryResponse {
+  @ApiProperty({ type: 'integer', minimum: 0 }) scheduledEmployees!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) presentEmployees!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) absentEmployees!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) lateEmployees!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) missingClockOuts!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) missingClockOutEmployees!: number
+}
+
+export class AttendanceTrendBucketResponse extends DashboardSummaryResponse {
+  @ApiProperty() period!: string
+  @ApiProperty({ format: 'date' }) from!: string
+  @ApiProperty({ format: 'date' }) to!: string
+  @ApiProperty({ type: 'number', nullable: true }) absentPercent!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) latePercent!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) completedHours!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) averageCompletedHours!: number | null
+}
+
+export class AttendanceTrendsCollectionResponse {
+  @ApiProperty({ type: [AttendanceTrendBucketResponse] }) daily!: AttendanceTrendBucketResponse[]
+  @ApiProperty({ type: [AttendanceTrendBucketResponse] }) weekly!: AttendanceTrendBucketResponse[]
+  @ApiProperty({ type: [AttendanceTrendBucketResponse] }) monthly!: AttendanceTrendBucketResponse[]
+}
+
+export class WorkingHoursSummaryFieldsResponse {
+  @ApiProperty({ type: 'integer', minimum: 0 }) completedSessions!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) incompleteSessions!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) openSessions!: number
+  @ApiProperty({ type: 'integer', minimum: 0, nullable: true }) totalCompletedSeconds!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) totalCompletedHours!: number | null
+  @ApiProperty({ type: 'integer', minimum: 0, nullable: true }) averageCompletedSeconds!: number | null
+  @ApiProperty({ type: 'number', nullable: true }) averageCompletedHours!: number | null
+}
+
+export class WorkingHoursEmployeeResponse extends WorkingHoursSummaryFieldsResponse {
+  @ApiProperty({ format: 'uuid' }) employeeId!: string
+  @ApiProperty() employeeCode!: string
+  @ApiProperty() fullName!: string
+}
+
+export class WorkingHoursWorkplaceResponse extends WorkingHoursSummaryFieldsResponse {
+  @ApiProperty({ format: 'uuid' }) workplaceId!: string
+  @ApiProperty() workplaceName!: string
+}
+
+export class WorkingHoursAnalyticsResponse extends WorkingHoursSummaryFieldsResponse {
+  @ApiProperty({ type: [WorkingHoursEmployeeResponse] }) byEmployee!: WorkingHoursEmployeeResponse[]
+  @ApiProperty({ type: [WorkingHoursWorkplaceResponse] }) byWorkplace!: WorkingHoursWorkplaceResponse[]
+}
+
+export class DashboardAnalyticsResponse {
+  @ApiProperty({ type: DashboardRangeResponse }) range!: DashboardRangeResponse
+  @ApiProperty({ type: WorkforceAnalyticsResponse }) workforce!: WorkforceAnalyticsResponse
+  @ApiProperty({ type: AttendanceAnalyticsResponse }) attendance!: AttendanceAnalyticsResponse
+  @ApiProperty({ type: AttendanceTrendsCollectionResponse }) trends!: AttendanceTrendsCollectionResponse
+  @ApiProperty({ type: WorkingHoursAnalyticsResponse }) workingHours!: WorkingHoursAnalyticsResponse
 }
 
 export class SubscriptionResponse {
@@ -452,4 +578,91 @@ export class ExportCreatedResponse {
 
 export class ExportLinkResponse {
   @ApiProperty({ format: 'uri', description: 'A pre-signed download URL valid for 60 seconds.' }) url!: string
+}
+
+export class PlatformAdminInvitationPreviewResponse {
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ enum: ['bootstrap', 'invite'] }) kind!: string
+  @ApiProperty({ enum: ['pending'] }) status!: string
+  @ApiProperty({ format: 'date-time' }) expiresAt!: Date
+  @ApiProperty() emailVerified!: boolean
+  @ApiProperty() hasExistingAccount!: boolean
+  @ApiProperty() mfaEnrolmentStarted!: boolean
+}
+
+export class PlatformAdminEnrolmentResponse {
+  @ApiProperty({ description: 'Base32 TOTP secret returned once during enrolment; never logged.' }) secret!: string
+  @ApiProperty() otpauthUri!: string
+  @ApiProperty() issuer!: string
+  @ApiProperty({ format: 'email' }) accountName!: string
+  @ApiProperty({ format: 'date-time' }) expiresAt!: Date
+}
+
+export class PlatformAdminActivatedResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) userId!: string
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ enum: ['ACTIVE'] }) status!: string
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) activatedAt!: Date | null
+}
+
+export class PlatformAdminResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'uuid' }) userId!: string
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ enum: ['PENDING', 'ACTIVE', 'INACTIVE'] }) userStatus!: string
+  @ApiProperty({ enum: ['PENDING_ENROLMENT', 'ACTIVE', 'SUSPENDED', 'REVOKED'] }) status!: string
+  @ApiProperty() mfaEnrolled!: boolean
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) activatedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) revokedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) lastLoginAt!: Date | null
+}
+
+export class PlatformAdminInvitationResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ format: 'email' }) email!: string
+  @ApiProperty() fullName!: string
+  @ApiProperty({ enum: ['bootstrap', 'invite'] }) kind!: string
+  @ApiProperty({ enum: ['pending', 'accepted', 'revoked', 'expired'] }) status!: string
+  @ApiProperty({ format: 'date-time' }) expiresAt!: Date
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) acceptedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) revokedAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) emailVerifiedAt!: Date | null
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+}
+
+export class PlatformAuthAuditResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) userId!: string | null
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) actorUserId!: string | null
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) targetUserId!: string | null
+  @ApiProperty() action!: string
+  @ApiProperty({ type: 'object', additionalProperties: true, nullable: true }) metadata!: Record<string, unknown> | null
+  @ApiProperty({ format: 'date-time' }) createdAt!: Date
+}
+
+export class PlatformMailFailureSummaryResponse {
+  @ApiProperty({ format: 'uuid' }) id!: string
+  @ApiProperty() kind!: string
+  @ApiProperty({ enum: ['temporary_failure', 'permanent_failure', 'exhausted'] }) status!: string
+  @ApiProperty({ type: 'integer' }) attempts!: number
+  @ApiProperty({ type: 'string', nullable: true }) reason!: string | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) lastAttemptAt!: Date | null
+  @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) nextRetryAt!: Date | null
+}
+
+export class PlatformMailStatusResponse {
+  @ApiProperty({ type: 'integer', minimum: 0 }) queued!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) sending!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) accepted!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) temporaryFailure!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) permanentFailure!: number
+  @ApiProperty({ type: 'integer', minimum: 0 }) exhausted!: number
+  @ApiProperty() providerAcceptanceOnly!: boolean
+  @ApiProperty() confirmedDeliverySupported!: boolean
+  @ApiProperty({ type: [PlatformMailFailureSummaryResponse] }) recentFailures!: PlatformMailFailureSummaryResponse[]
 }

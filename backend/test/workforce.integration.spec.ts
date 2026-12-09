@@ -47,7 +47,7 @@ describe('workforce', () => {
       workplaceId:site.id,effectiveFrom:employee.employmentStartDate}}))
     expect(await submit(qr)).toMatchObject({success:false,error:{code:'employment_inactive'}})
     await run(tx=>tx.employee.update({where:{id:employee.id},data:{employmentEndDate:null}}))
-    expect(await submit(qr)).toMatchObject({success:false,error:{code:'no_eligible_shift'}})
+    expect(await submit(qr)).toMatchObject({success:false,error:{code:'missing_schedule_assignment'}})
     const pin=site.credentials!.pin === '00000' ? '00001' : '00000'
     expect(await submit({method:'PIN',workplaceId:site.id,pin})).toMatchObject({success:false,error:{code:'invalid_pin'}})
     await run((tx,c)=>sites.rotate(tx,c,site.id,'qr'))
@@ -108,7 +108,14 @@ describe('workforce', () => {
     expect(shifts[0].scheduledStartAt.getUTCHours()).toBe(19)
     expect(shifts[0].scheduledEndAt.getTime()-shifts[0].scheduledStartAt.getTime()).toBe(8*3600_000)
     await run((tx,c)=>app.get(Schedules).save(tx,c,{...hours,endTime:'04:00'},schedule.id))
-    expect(await snapshot()).toEqual(shifts)
+    const afterEdit=await snapshot()
+    // Historical / past-date snapshot remains intact while future unstarted shifts reflect the edited schedule.
+    expect(afterEdit[0]).toEqual(shifts[0])
+    const futureEdited=afterEdit.find(s=>s.scheduledStartAt.getTime()>Date.now())
+    if (futureEdited) {
+      expect(futureEdited.scheduledEndAt.getTime()-futureEdited.scheduledStartAt.getTime()).toBe(7*3600_000)
+      expect(futureEdited.scheduleVersion).toBe(2)
+    }
     // Time-relative isolated fixture: the service still reads its clock from PostgreSQL.
     await run(tx=>tx.plannedShift.update({where:{id:shifts[0].id},data:{
       scheduledStartAt:new Date(Date.now()-3600_000),scheduledEndAt:new Date(Date.now()+3600_000),

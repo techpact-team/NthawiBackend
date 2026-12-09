@@ -1,7 +1,10 @@
 import type { Tx } from '../../database/tenant'
 
 export const registrationStates=['not_registered','pending_registration','pending_approval','registered_and_approved','revoked','replacement_required'] as const
-type RegistrationState=typeof registrationStates[number]
+export type RegistrationState=typeof registrationStates[number]
+
+export const deviceRegistrationStatuses = ['registered', 'pending', 'required', 'revoked'] as const
+export type DeviceRegistrationStatus = typeof deviceRegistrationStatuses[number]
 
 // One scoped query for the visible roster. Readiness and registration progress
 // are independent: an old approved key still works during supervised replacement.
@@ -42,4 +45,45 @@ export async function employeeReadiness(tx:Tx,organisationId:string,employeeIds:
     ) keys
     WHERE e.organisation_id=${organisationId}::uuid AND e.id=ANY(${employeeIds}::uuid[])`
   return new Map(rows.map(({id,...readiness})=>[id,readiness]))
+}
+
+export function deviceRegistrationSummary(
+  readiness: {
+    attendanceRegistrationState: RegistrationState
+    attendanceReady: boolean
+    approvedAttendanceDeviceId: string | null
+  },
+  policy: string,
+  credentials: { status: string; revocationReason: string | null }[],
+) {
+  const latest = credentials[0]
+  let status: DeviceRegistrationStatus
+  if (readiness.attendanceRegistrationState === 'registered_and_approved') {
+    status = 'registered'
+  } else if (
+    readiness.attendanceRegistrationState === 'pending_registration' ||
+    readiness.attendanceRegistrationState === 'pending_approval'
+  ) {
+    status = 'pending'
+  } else if (
+    readiness.attendanceRegistrationState === 'revoked' ||
+    (readiness.attendanceRegistrationState === 'replacement_required' && !readiness.approvedAttendanceDeviceId && latest?.status === 'revoked')
+  ) {
+    status = 'revoked'
+  } else {
+    status = 'required'
+  }
+  return {
+    status,
+    detail: readiness.attendanceRegistrationState,
+    policy,
+    deviceRequired: policy !== 'optional',
+    canClockInWithDevice: readiness.attendanceReady,
+    approvedDeviceReference: readiness.approvedAttendanceDeviceId,
+    revocationReason: status === 'revoked' ? (latest?.revocationReason ?? null) : null,
+  }
+}
+
+export function sanitizeEmployeeCredential<T extends { approvedBy: string | null }>(credential: T): T {
+  return { ...credential, approvedBy: null }
 }

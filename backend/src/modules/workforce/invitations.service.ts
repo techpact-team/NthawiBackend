@@ -7,6 +7,7 @@ import { digest, token } from '../../common/secrets'
 import { ApiError } from '../../common/api-error'
 import { AuthMail, escapeHtml } from '../auth/mail'
 import { hashPassword } from '../auth/auth.service'
+import { generateShifts } from '../schedules/shifts'
 
 /** Shareable and emailed invitations use the same documented validity period. */
 export const INVITATION_VALIDITY_HOURS = 48
@@ -36,14 +37,23 @@ export class Invitations {
   constructor(private db: Database, private mail: AuthMail) {}
 
   async issue(tx: Tx, e: Employee, shared = false) {
-    if (e.status !== 'invited' || e.membershipId) throw new ConflictException()
+    if (e.status !== 'invited' || e.membershipId || !e.email) throw new ConflictException()
     // Email issuance/resend replaces outstanding invitations.
     // Shared-link generation preserves existing valid invitations.
     if (!shared) {
-      await tx.$executeRaw`
+      const revoked = await tx.$queryRaw<{ id: string }[]>`
         UPDATE invitations SET revoked_at=clock_timestamp()
         WHERE organisation_id=${e.organisationId}::uuid AND employee_id=${e.id}::uuid
-          AND accepted_at IS NULL AND revoked_at IS NULL`
+          AND accepted_at IS NULL AND revoked_at IS NULL
+        RETURNING id`
+      if (revoked.length) {
+        const inviteIds = revoked.map(r => r.id)
+        await tx.$executeRaw`
+          UPDATE auth_mail
+          SET status='permanent_failure', last_error='INVITATION_REVOKED', sent_at=COALESCE(sent_at, clock_timestamp())
+          WHERE organisation_id=${e.organisationId}::uuid AND invitation_id=ANY(${inviteIds}::uuid[])
+            AND status IN ('queued','temporary_failure')`
+      }
     }
     const raw = `${e.organisationId}.${shared ? 'S' : 'M'}${token()}`
     // Issuance time and 48-hour expiry are derived from the PostgreSQL clock.
@@ -231,14 +241,24 @@ export class Invitations {
         SELECT id, status, password_hash AS "passwordHash"
         FROM users
         WHERE email=${row.email}
-        FOR SHARE`
+        FOR UPDATE`
 
       let userId: string
       if (existingUser) {
-        if (
-          existingUser.status !== 'ACTIVE' ||
-          !await argon.verify(existingUser.passwordHash, password)
-        ) {
+        if (existingUser.status === 'ACTIVE') {
+          if (!await argon.verify(existingUser.passwordHash, password)) {
+            throw new ApiError('INVITATION_INVALID')
+          }
+        } else if (existingUser.status === 'PENDING' && nonce.startsWith('M')) {
+          await tx.user.update({
+            where: { id: existingUser.id },
+            data: { passwordHash: await hashPassword(password), status: 'ACTIVE', emailVerifiedAt: new Date() },
+          })
+          await tx.authToken.updateMany({
+            where: { userId: existingUser.id, purpose: 'ACTIVATE', consumedAt: null },
+            data: { consumedAt: new Date() },
+          })
+        } else {
           throw new ApiError('INVITATION_INVALID')
         }
         userId = existingUser.id
@@ -270,23 +290,30 @@ export class Invitations {
         }
       })
 
-      if (
-        existing &&
-        (
-          existing.status !== 'ACTIVE' ||
-          existing.role !== 'OWNER'
-        )
-      ) {
-        throw new ConflictException()
-      }
-
-      const member = existing ?? await tx.membership.create({
-        data: {
-          organisationId,
-          userId,
-          role: row.role.toUpperCase()
+      let member = existing
+      if (existing) {
+        if (existing.status === 'ACTIVE') {
+          if (existing.role !== 'OWNER') throw new ConflictException()
+        } else {
+          const boundEmployee = await tx.employee.findFirst({
+            where: { organisationId, membershipId: existing.id, status: { not: 'removed' } },
+            select: { id: true },
+          })
+          if (boundEmployee) throw new ConflictException()
+          member = await tx.membership.update({
+            where: { id: existing.id },
+            data: { status: 'ACTIVE', role: row.role.toUpperCase(), manageAttendanceCredentials: false },
+          })
         }
-      })
+      } else {
+        member = await tx.membership.create({
+          data: {
+            organisationId,
+            userId,
+            role: row.role.toUpperCase()
+          }
+        })
+      }
 
       const linked = await tx.employee.updateMany({
         where: {
@@ -297,7 +324,7 @@ export class Invitations {
         },
         data: {
           status: 'active',
-          membershipId: member.id
+          membershipId: member!.id
         }
       })
 
@@ -315,7 +342,7 @@ export class Invitations {
           AND accepted_at IS NULL
           AND revoked_at IS NULL`
 
-      if (member.role === 'SUPERVISOR') {
+      if (member!.role === 'SUPERVISOR') {
         const primary = await tx.employeeWorkplace.findFirst({
           where: {
             organisationId,
@@ -326,15 +353,18 @@ export class Invitations {
         })
 
         if (primary) {
-          await tx.supervisorWorkplace.create({
-            data: {
+          await tx.supervisorWorkplace.createMany({
+            skipDuplicates: true,
+            data: [{
               organisationId,
-              membershipId: member.id,
+              membershipId: member!.id,
               workplaceId: primary.workplaceId
-            }
+            }]
           })
         }
       }
+
+      await generateShifts(tx, organisationId, employeeId)
 
       await audit(
         tx,
@@ -351,7 +381,7 @@ export class Invitations {
           organisationId,
           kind: 'employee.activated',
           resourceId: row.id,
-          recipientId: member.id
+          recipientId: member!.id
         }
       })
     }, {
@@ -376,7 +406,7 @@ export class Invitations {
     })
 
     const employee = await tx.employee.findFirst({
-      where: { organisationId: c.organisationId, id: employeeId },
+      where: { organisationId: c.organisationId, id: employeeId, status: { not: 'removed' } },
       select: { id: true, status: true, membershipId: true },
     })
     if (!employee) return empty(false)

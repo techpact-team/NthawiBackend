@@ -1,52 +1,111 @@
-name: Deploy reviewed API and frontend images
+name: Deploy Nthawi Production
+
 on:
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      api: {description: 'Verified API image including sha256 digest', required: true}
-      frontend: {description: 'Verified frontend image including sha256 digest (used by web and admin)', required: true}
-      environment:
-        description: 'Select the production deployment environment'
-        type: environment
+      api:
+        description: Verified backend image digest
         required: true
-        default: production
-permissions: {}
-concurrency: production
+        type: string
+      frontend:
+        description: Verified frontend image digest
+        required: true
+        type: string
+    secrets:
+      DEPLOY_HOST:
+        required: true
+      DEPLOY_KEY:
+        required: true
+      DEPLOY_KNOWN_HOSTS:
+        required: true
+
+permissions:
+  contents: read
+
 jobs:
   deploy:
-    if: inputs.environment == 'production'
+    if: github.repository == 'techpact-team/NthawiFrontend' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: ${{ inputs.environment }}
+    timeout-minutes: 45
+    environment:
+      name: production
+      url: https://nthawi.tech
+    concurrency:
+      group: nthawi-production
+      cancel-in-progress: false
     steps:
-      - name: Deploy approved release over pinned SSH
+      - name: Check automatic deployment switch
+        id: gate
+        shell: bash
+        env:
+          CD_ENABLED: ${{ vars.NTHAWI_CD_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [[ "$CD_ENABLED" == true ]]; then
+            echo 'enabled=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'enabled=false' >> "$GITHUB_OUTPUT"
+            echo 'Production deployment disabled; verified images remain published.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Check current frontend main revision
+        if: steps.gate.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Prevent stale release deployment
+        if: steps.gate.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA" || {
+            echo 'Refusing to deploy an older frontend revision. Run the current main revision.' >&2
+            exit 1
+          }
+
+      - name: Deploy verified production images
+        if: steps.gate.outputs.enabled == 'true'
         shell: bash
         env:
           API: ${{ inputs.api }}
           FRONTEND: ${{ inputs.frontend }}
-          REPO: ghcr.io/${{ github.repository }}
           HOST: ${{ secrets.DEPLOY_HOST }}
           KEY: ${{ secrets.DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          set -eu
-          : "${HOST:?Missing production environment secret DEPLOY_HOST}"
-          : "${KEY:?Missing production environment secret DEPLOY_KEY}"
-          : "${KNOWN_HOSTS:?Missing production environment secret DEPLOY_KNOWN_HOSTS}"
-          [[ ! "$HOST" =~ [[:space:]] ]]
-          digest_re='^ghcr\.io/[a-z0-9._-]+(/[a-z0-9._-]+)+@sha256:[a-f0-9]{64}$'
-          [[ "$API" == "${REPO,,}-api@sha256:"* ]]
-          [[ "$API" =~ $digest_re ]]
-          [[ "$FRONTEND" == "${REPO,,}-web@sha256:"* ]]
-          [[ "$FRONTEND" =~ $digest_re ]]
+          set -euo pipefail
+          : "${HOST:?Missing DEPLOY_HOST}"
+          : "${KEY:?Missing DEPLOY_KEY}"
+          : "${KNOWN_HOSTS:?Missing DEPLOY_KNOWN_HOSTS}"
+          [[ "$HOST" == 'nthawi-cd@srv2216576.hstgr.cloud' ]]
+          [[ "$API" =~ ^ghcr\.io/techpact-team/nthawibackend-api@sha256:[a-f0-9]{64}$ ]]
+          [[ "$FRONTEND" =~ ^ghcr\.io/techpact-team/nthawifrontend-web@sha256:[a-f0-9]{64}$ ]]
           umask 077
-          mkdir -p ~/.ssh
-          printf '%s\n' "${KEY//$'\r'/}" > ~/.ssh/deploy
-          printf '%s\n' "${KNOWN_HOSTS//$'\r'/}" > ~/.ssh/known_hosts
-          ssh -o BatchMode=yes \
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf "$ssh_dir"' EXIT
+          printf '%s\n' "${KEY//$'\r'/}" > "$ssh_dir/deploy"
+          printf '%s\n' "${KNOWN_HOSTS//$'\r'/}" > "$ssh_dir/known_hosts"
+          ssh -T -o BatchMode=yes \
             -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile=~/.ssh/known_hosts \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" \
             -o IdentitiesOnly=yes \
             -o ConnectTimeout=30 \
             -o ServerAliveInterval=30 \
             -o ServerAliveCountMax=20 \
-            -i ~/.ssh/deploy "$HOST" \
-            "if [ \"\$(id -u)\" -eq 0 ]; then /opt/nthawi/infrastructure/scripts/release.sh '${API}' '${FRONTEND}'; else sudo -n /opt/nthawi/infrastructure/scripts/release.sh '${API}' '${FRONTEND}'; fi"
+            -i "$ssh_dir/deploy" "$HOST" "deploy $API $FRONTEND" </dev/null
+
+      - name: Verify public production endpoints
+        if: steps.gate.outputs.enabled == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for url in \
+            https://api.nthawi.tech/api/v1/health/ready \
+            https://nthawi.tech/sign-in \
+            https://admin.nthawi.tech/admin/sign-in; do
+            curl -fsSL --retry 5 --retry-delay 5 --connect-timeout 5 --max-time 15 "$url" >/dev/null
+          done
+          echo 'Production endpoints healthy.' >> "$GITHUB_STEP_SUMMARY"

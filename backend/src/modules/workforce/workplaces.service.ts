@@ -7,6 +7,7 @@ import { audit, requireRole, Tx, Workspace } from '../../database/tenant'
 import { hashPassword } from '../auth/auth.service'
 import { WorkplaceInput } from './workforce.dto'
 import { allowance, workplaceScope } from './workforcescope'
+import { reconcileFutureShifts } from '../schedules/shifts'
 
 export const pepperPin = (value: string) => createHmac('sha256',secretKey()).update(`workplace-pin:${value}`).digest('hex')
 
@@ -64,6 +65,11 @@ export class Workplaces {
       const confirmed = confirmation(input,c.userId,old)
       if (old.status !== 'active' && fields.status==='active') await allowance(tx,c,'workplace')
       await tx.workplace.update({where:{id},data:{...fields,...confirmed,timezone:input.timezone,policyVersion:{increment:1}}})
+      if (fields.status === 'inactive') {
+        await reconcileFutureShifts(tx, c.organisationId, { workplaceId: id, includeStartedToday: true })
+      } else if (input.timezone && input.timezone !== old.timezone) {
+        await reconcileFutureShifts(tx, c.organisationId, { workplaceId: id, includeStartedToday: false })
+      }
       await audit(tx,c,'workplace.updated',id)
       if (confirmed) await audit(tx,c,'workplace.location_confirmed',id)
       return (await this.list(tx,c,id))[0]

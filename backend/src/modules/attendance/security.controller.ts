@@ -2,11 +2,13 @@ import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Pu
 import { ApiProperty } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { ApiError } from '../../common/api-error'
+import { DeviceRegistrationStatusResponse } from '../../common/api-contract.dto'
 import { Tenants, audit, requireRole } from '../../database/tenant'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
 import { RateLimit } from '../auth/rate-limit'
 import { self } from './attendance.service'
+import { deviceRegistrationSummary, employeeReadiness, sanitizeEmployeeCredential } from './employee-readiness'
 import { assertionOptions, registerCredential, registrationOptions, reviewCredential, statusFields } from './personal-credentials'
 import { AssertionOptions, CredentialDecision, ManagerPermission, PersonalCredentialStatus, RegistrationCodeInput, RegistrationCodeResponse, RegistrationInput, RegistrationOptions, SecurityPolicy, SupervisionConfirmation } from './personal-credential.dto'
 import { AssertionRequest } from './attempt.dto'
@@ -49,10 +51,26 @@ export class AttendanceSecurityController {
       return result
     })
   }
+  @Get('status') @ApiContractResponse(200,DeviceRegistrationStatusResponse,'Authoritative employee device registration status without internal technical identifiers.')
+  status(@Actor() a:Identity,@Param('org') org:string) {
+    return this.tenants.run(a.userId,org,async(tx,c)=>{
+      const employee=await self(tx,c)
+      const [orgRow, readinessMap, credentials]=await Promise.all([
+        tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true}}),
+        employeeReadiness(tx,c.organisationId,[employee.id]),
+        tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
+          select:{status:true,revocationReason:true},orderBy:{createdAt:'desc'}}),
+      ])
+      return deviceRegistrationSummary(readinessMap.get(employee.id)!,orgRow.attendanceSecurity,credentials)
+    })
+  }
   @Get('me') @ApiContractResponse(200,[PersonalCredentialStatus],'Own enrolments, including revoked and pending credentials.')
   mine(@Actor() a:Identity,@Param('org') org:string) {
-    return this.tenants.run(a.userId,org,async(tx,c)=>tx.personalCredential.findMany({
-      where:{organisationId:c.organisationId,employeeId:(await self(tx,c)).id},select:statusFields,orderBy:{createdAt:'desc'}}))
+    return this.tenants.run(a.userId,org,async(tx,c)=>{
+      const rows=await tx.personalCredential.findMany({
+        where:{organisationId:c.organisationId,employeeId:(await self(tx,c)).id},select:statusFields,orderBy:{createdAt:'desc'}})
+      return rows.map(sanitizeEmployeeCredential)
+    })
   }
   @Get('credentials') @ApiContractResponse(200,[PersonalCredentialStatus],'Review directory of pending and previous credentials. Owners or explicitly delegated workplace supervisors.')
   directory(@Actor() a:Identity,@Param('org') org:string) {
@@ -87,7 +105,7 @@ export class AttendanceSecurityController {
   async finish(@Actor() a:Identity,@Param('org') org:string,@Body() input:RegistrationInput) {
     const key=await this.tenants.run(a.userId,org,async(tx,c)=>registerCredential(tx,c,(await self(tx,c)).id,a.sessionId,input))
     if(key instanceof ApiError) throw key
-    return key
+    return sanitizeEmployeeCredential(key)
   }
   @Post('credentials/:id/review') @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractResponse(201,PersonalCredentialStatus,'Independent owner or delegated supervisor decision. Approving a replacement atomically revokes the old key. Revocation requires a reason.')
   review(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:CredentialDecision) {
