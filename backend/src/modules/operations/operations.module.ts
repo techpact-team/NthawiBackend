@@ -1,14 +1,27 @@
-import { Body, CanActivate, ConflictException, Controller, ExecutionContext, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
+import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
 import { IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
 import { Database } from '../../database/database.module'
 import { audit, requireRole, Tenants, Tx } from '../../database/tenant'
 import type { Identity } from '../auth/auth.service'
-import { Actor, SessionGuard } from '../auth/session.guard'
+import { AdminInviteInput, AdminStatusInput } from '../auth/dto'
+import { AuthMail } from '../auth/mail'
+import { PlatformAdminService } from '../auth/platform-admin.service'
+import { Actor, AdminOriginGuard, AdminSessionGuard, SessionGuard } from '../auth/session.guard'
 import { PaymentInput, payments, plan, requestPayment } from './billing'
 import { Notifications } from './notifications'
-import { ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
+import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
-import { NotificationResponse, PaymentResponse, PlatformHealthResponse, PlatformOrganisationResponse, SubscriptionResponse } from '../../common/api-contract.dto'
+import {
+  NotificationResponse,
+  PaymentResponse,
+  PlatformAdminInvitationResponse,
+  PlatformAdminResponse,
+  PlatformAuthAuditResponse,
+  PlatformHealthResponse,
+  PlatformMailStatusResponse,
+  PlatformOrganisationResponse,
+  SubscriptionResponse,
+} from '../../common/api-contract.dto'
 
 class ReadInput { @ApiProperty({ oneOf: [{type:'array',items:{type:'string',format:'uuid'}},{type:'string',enum:['all']}], description: 'Use all to mark every current notification as read.' }) @ValidateIf(o=>o.ids!=='all') @IsArray() @IsUUID('all',{each:true}) ids!:string[]|'all' }
 class Manage {
@@ -31,7 +44,7 @@ class WorkspaceOperations {
       requireRole(c,'OWNER')
       const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:c.organisationId},include:{plan:true}})
       return {organisationId:c.organisationId,planId:s.plan.name.toLowerCase(),status:s.status==='TRIAL'?'trialing':s.status.toLowerCase(),
-        trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{not:'deactivated'}}})}
+        trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{notIn:['deactivated','removed']}}})}
     })
   }
   @Get('payments') @ApiOrganisationPath() @ApiOperation({ summary: 'List manual payment submissions (owner only).' }) @ApiContractResponse(200, [PaymentResponse], 'Payment records ordered by submission time.')
@@ -51,10 +64,6 @@ class WorkspaceOperations {
     return this.tenants.run(a.userId,org,async(tx,c)=>{await tx.notification.updateMany({where:{organisationId:c.organisationId,
       membershipId:c.membershipId,readAt:null,id:body.ids==='all'?undefined:{in:body.ids}},data:{readAt:new Date()}})})
   }
-}
-@Injectable()
-class AdminGuard implements CanActivate {
-  canActivate(ctx:ExecutionContext) {return ctx.switchToHttp().getRequest().user?.platformAdmin===true}
 }
 @Injectable()
 export class PlatformService {
@@ -77,7 +86,7 @@ export class PlatformService {
     const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:id},include:{plan:true}})
     return {id,name:org.name,slug:org.slug,contactEmail:org.contactEmail,registeredAt:org.createdAt,trialEndsAt:s.trialEndsAt,
       planId:s.plan.name.toLowerCase(),status:org.status==='ACTIVE' && s.status==='TRIAL'?'trial':org.status.toLowerCase(),
-      employeeCount:await tx.employee.count({where:{organisationId:id,status:{not:'deactivated'}}})}
+      employeeCount:await tx.employee.count({where:{organisationId:id,status:{notIn:['deactivated','removed']}}})}
   }
   async change(a:Identity,id:string,input:Manage) {
     return this.scoped(a,id,async tx=>{
@@ -117,10 +126,15 @@ export class PlatformService {
   }
 }
 @Controller('platform')
-@UseGuards(SessionGuard,AdminGuard)
-@ApiCookieSession('Requires an active platform administrator session established with a valid, single-use TOTP code during login.')
+@UseGuards(AdminOriginGuard,AdminSessionGuard)
+@ApiCookieAuth('ws_admin_session')
 class PlatformController {
-  constructor(private service:PlatformService,private db:Database) {}
+  constructor(
+    private service: PlatformService,
+    private admins: PlatformAdminService,
+    private mail: AuthMail,
+    private db: Database,
+  ) {}
   @Get('organisations') @ApiOperation({ summary: 'List organisations in the platform administrator’s live access directory.' }) @ApiContractResponse(200, [PlatformOrganisationResponse], 'Organisation metadata limited by the database administrator directory.')
   async orgs(@Actor() a:Identity) {
     return Promise.all((await this.service.directory(a)).map(({id})=>this.service.scoped(a,id,tx=>this.service.info(tx,id))))
@@ -146,6 +160,42 @@ class PlatformController {
     await this.db.ready()
     return {checkedAt:new Date(),services:[{id:'api',name:'Application API',state:'operational'},{id:'db',name:'Attendance database',state:'operational'}]}
   }
+  @Get('admins') @ApiOperation({ summary: 'List platform administrators and their statuses.' }) @ApiContractResponse(200, [PlatformAdminResponse], 'Platform administrator records without credentials or secrets.')
+  listAdmins() {
+    return this.admins.listAdmins()
+  }
+  @Patch('admins/:id/status') @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Activate, suspend or revoke a platform administrator (last active Super Admin cannot be disabled).' }) @ApiContractResponse(200, PlatformAdminResponse, 'Updated platform administrator status.')
+  updateAdminStatus(@Actor() a: Identity, @Param('id', ParseUUIDPipe) id: string, @Body() input: AdminStatusInput) {
+    return this.admins.updateAdminStatus(a, id, input.status)
+  }
+  @Post('admins/:id/revoke-sessions') @HttpCode(204) @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Revoke all active platform sessions for a platform administrator.' }) @ApiContractNoContent(204, 'Revokes active administrative sessions.')
+  revokeAdminSessions(@Actor() a: Identity, @Param('id', ParseUUIDPipe) id: string) {
+    return this.admins.revokeAdminSessions(a, id)
+  }
+  @Get('admins/invitations') @ApiOperation({ summary: 'List platform administrator invitations.' }) @ApiContractResponse(200, [PlatformAdminInvitationResponse], 'Platform administrator invitations without secret material.')
+  listAdminInvitations() {
+    return this.admins.listInvitations()
+  }
+  @Post('admins/invitations') @ApiWriteRequestHeader() @ApiOperation({ summary: 'Invite an additional Super Admin via email verification and mandatory TOTP onboarding.' }) @ApiContractResponse(201, PlatformAdminInvitationResponse, 'Created administrator invitation.')
+  inviteAdmin(@Actor() a: Identity, @Body() input: AdminInviteInput) {
+    return this.admins.inviteAdmin(a, input)
+  }
+  @Post('admins/invitations/:id/resend') @HttpCode(201) @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Revoke and reissue a platform administrator invitation.' }) @ApiContractResponse(201, PlatformAdminInvitationResponse, 'Replacement administrator invitation.')
+  resendAdminInvitation(@Actor() a: Identity, @Param('id', ParseUUIDPipe) id: string) {
+    return this.admins.resendInvitation(a, id)
+  }
+  @Delete('admins/invitations/:id') @HttpCode(204) @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Revoke a pending platform administrator invitation and suppress queued email.' }) @ApiContractNoContent(204, 'Invitation revoked.')
+  revokeAdminInvitation(@Actor() a: Identity, @Param('id', ParseUUIDPipe) id: string) {
+    return this.admins.revokeInvitation(a, id)
+  }
+  @Get('audit-logs') @ApiOperation({ summary: 'Read the latest 100 platform authentication and admin lifecycle audit events.' }) @ApiContractResponse(200, [PlatformAuthAuditResponse], 'Newest platform audit records first.')
+  auditLogs() {
+    return this.admins.listAuditLogs()
+  }
+  @Get('mail/status') @ApiOperation({ summary: 'Read sanitised transactional email queue counts and delivery failures without recipient PII.' }) @ApiContractResponse(200, PlatformMailStatusResponse, 'Queue counts and sanitised transport/SMTP failure codes.')
+  mailStatus() {
+    return this.mail.statusSummary()
+  }
 }
-@Module({controllers:[WorkspaceOperations,PlatformController],providers:[AdminGuard,PlatformService,Notifications]})
+@Module({controllers:[WorkspaceOperations,PlatformController],providers:[PlatformService,Notifications]})
 export class OperationsModule {}

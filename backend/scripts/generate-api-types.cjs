@@ -41,7 +41,7 @@ function schemaType(schema = {}) {
   else if (schema.type === 'boolean') result = 'boolean'
   else if (schema.type === 'string') result = 'string'
   else result = 'unknown'
-  if (schema.nullable && result !== 'null') result = `${result} | null`
+  if (schema.nullable && !schema.enum?.includes(null)) result = `${result} | null`
   return result
 }
 

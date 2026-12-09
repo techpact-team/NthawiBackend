@@ -3,6 +3,8 @@ import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { createApp } from '../src/http'
 import { AuthMail } from '../src/modules/auth/mail'
+import { Database } from '../src/database/database.module'
+import { digest } from '../src/common/secrets'
 import { expectOpenApiResponse } from './openapi-response.helper'
 
 describe('verified identity and session lifecycle', () => {
@@ -47,12 +49,26 @@ describe('verified identity and session lifecycle', () => {
     expectOpenApiResponse('AuthController_me', 200, current.body)
     await post('forgot-password').send({ email }).expect(202)
     const reset = { token: await mailToken('Reset your nthawi password'), password: randomUUID() }
-    await post('reset-password').send(reset).expect(204)
+    const resetResponses = await Promise.all([post('reset-password').send(reset), post('reset-password').send(reset)])
+    expect(resetResponses.map(response => response.status).sort()).toEqual([204, 400])
     await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(401)
     const second = await post('login').send({ email, password: reset.password }).expect(200)
     const rotated = second.headers['set-cookie'][0].split(';')[0]
     await request(app.getHttpServer()).post('/api/v1/auth/logout')
       .set({ Origin: process.env.APP_ORIGIN!, 'X-WorkSure-Request': '1', Cookie: rotated }).expect(204)
     await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', rotated).expect(401)
+
+    const loginAgain = async () => {
+      const response = await post('login').send({ email, password: reset.password }).expect(200)
+      return (response.headers['set-cookie'][0] as string).split(';')[0]
+    }
+    const expired = await loginAgain()
+    await app.get(Database).session.update({ where: { tokenHash: digest(expired.slice('ws_session='.length)) },
+      data: { expiresAt: new Date(Date.now() - 1000) } })
+    await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', expired).expect(401)
+    const active = await loginAgain()
+    await post('deactivate').set('Cookie', active).send({ password: reset.password }).expect(204)
+    await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', active).expect(401)
+    await post('login').send({ email, password: reset.password }).expect(401)
   }, 30_000)
 })

@@ -1,15 +1,15 @@
-import { Body, Controller, Get, HttpCode, Ip, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common'
-import { Tenants } from '../../database/tenant'
+import { Body, Controller, Delete, Get, HttpCode, Ip, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Put, UseGuards } from '@nestjs/common'
+import { requireRole, Tenants } from '../../database/tenant'
 import { Actor, SessionGuard } from '../auth/session.guard'
 import type { Identity } from '../auth/auth.service'
 import { RateLimit } from '../auth/rate-limit'
 import { Employees } from './employees.service'
 import { Invitations } from './invitations.service'
 import { Workplaces } from './workplaces.service'
-import { AcceptInvite, EmployeeInput, InviteToken, StatusInput, WorkplaceInput } from './workforce.dto'
+import { AcceptInvite, CreateWorkplaceInput, EmployeeInput, InviteToken, StatusInput, WorkplaceInput } from './workforce.dto'
 import { ApiOperation } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiCredentialKindPath, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
-import { ActivationLinkResponse, EmployeeResponse, InvitationPreviewResponse, WorkplaceResponse } from '../../common/api-contract.dto'
+import { ActivationLinkResponse, EmployeeResponse, InvitationPreviewResponse, InvitationStatusResponse, WorkplaceResponse } from '../../common/api-contract.dto'
 
 @Controller('organisations/:org/workplaces')
 @UseGuards(SessionGuard)
@@ -25,7 +25,7 @@ class WorkplaceController {
     return w
   }
   @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create a workplace (owner only).' }) @ApiContractResponse(201, WorkplaceResponse, 'Created workplace; owner response includes newly issued QR token and PIN.')
-  create(@Actor() a:Identity,@Param('org') org:string,@Body() input:WorkplaceInput) {
+  create(@Actor() a:Identity,@Param('org') org:string,@Body() input:CreateWorkplaceInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.sites.save(tx,c,input))
   }
   @Put(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Replace workplace settings (owner only).' }) @ApiContractResponse(200, WorkplaceResponse, 'Updated workplace.')
@@ -41,7 +41,7 @@ class WorkplaceController {
 @UseGuards(SessionGuard)
 @ApiCookieSession()
 class EmployeeController {
-  constructor(private tenants:Tenants,private employees:Employees) {}
+  constructor(private tenants:Tenants,private employees:Employees,private invitations:Invitations) {}
   @Get() @ApiOrganisationPath() @ApiOperation({ summary: 'List employees visible to the current organisation role.' }) @ApiContractResponse(200, [EmployeeResponse], 'Employees; employees see only themselves and supervisors see assigned workplaces.')
   list(@Actor() a:Identity,@Param('org') org:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.employees.list(tx,c)) }
   @Get(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Read one visible employee.' }) @ApiContractResponse(200, EmployeeResponse, 'Employee profile and current workplace/schedule assignments.')
@@ -50,7 +50,7 @@ class EmployeeController {
     if (!e) throw new NotFoundException()
     return e
   }
-  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create an invited employee (owner only).' }) @ApiContractResponse(201, EmployeeResponse, 'Created employee and current assignments.')
+  @Post() @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Create an invited employee (owner only).' }) @ApiContractResponse(201, EmployeeResponse, 'Saved employee, assignments and attendance readiness. To start device setup during onboarding, issue a supervised code using the returned employee id. Creation and invitation do not depend on device setup succeeding.')
   create(@Actor() a:Identity,@Param('org') org:string,@Body() input:EmployeeInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.employees.save(tx,c,input))
   }
@@ -62,7 +62,15 @@ class EmployeeController {
   status(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:StatusInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.employees.setActive(tx,c,id,input.active))
   }
-  @Post(':id/invitation') @HttpCode(204) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractNoContent(204, 'Issues and emails a 48-hour invitation (owner only).')
+  @Delete(':id') @HttpCode(204) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Permanently remove an employee, releasing their email association while preserving historical attendance and employeeCode reservations (owner only).' }) @ApiContractNoContent(204, 'Permanently removes personal identifiers and organisation access while preserving historical attendance and audit integrity.')
+  remove(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
+    return this.tenants.run(a.userId,org,(tx,c)=>this.employees.remove(tx,c,id))
+  }
+  @Get(':id/invitation') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Read authoritative invitation and email delivery status for an employee (owner only).' }) @ApiContractResponse(200, InvitationStatusResponse, 'Invitation state, database-clock expiry, last sending attempt, sanitised failure information and whether resend is permitted.')
+  invitationStatus(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
+    return this.tenants.run(a.userId,org,(tx,c)=>{ requireRole(c,'OWNER'); return this.invitations.status(tx,c,id) })
+  }
+  @Post(':id/invitation') @HttpCode(204) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractNoContent(204, 'Issues and emails a 48-hour invitation (owner only). Replaces any pending invitation; preview and delivery retries do not consume it.')
   invite(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.employees.invite(tx,c,id,false))
   }

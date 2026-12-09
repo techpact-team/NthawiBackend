@@ -1,11 +1,10 @@
 import { createHmac, randomBytes, randomUUID } from 'node:crypto'
-import { PrismaClient } from '@prisma/client'
 import request from 'supertest'
 import { createApp } from '../src/http'
 import { Database } from '../src/database/database.module'
 import { Tenants } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
-import { seal } from '../src/common/secrets'
+import { provisionAdmin } from '../src/modules/auth/provision-admin'
 import { expectOpenApiResponse } from './openapi-response.helper'
 
 const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
@@ -45,9 +44,6 @@ it('confirms and rejects manual payments using a valid MFA administrator session
   }
 
   const app = await createApp()
-  const migrator = new PrismaClient({
-    datasourceUrl: migrationUrl.href
-  })
 
   try {
     await app.init()
@@ -87,12 +83,8 @@ it('confirms and rejects manual payments using a valid MFA administrator session
       n => alphabet[n % 32]
     ).join('')
 
-    await migrator.platformAdmin.create({
-      data: {
-        userId: administrator.id,
-        encryptedSecret: seal(secret, `mfa:${administrator.id}`)
-      }
-    })
+    const operator = { MIGRATION_DATABASE_URL: migrationUrl.href, ADMIN_EMAIL: administrator.email, ADMIN_TOTP_SECRET: secret }
+    await provisionAdmin(operator)
 
     const server = app.getHttpServer()
 
@@ -105,18 +97,43 @@ it('confirms and rejects manual payments using a valid MFA administrator session
 
     const ownerCookie = ownerLogin.headers['set-cookie'][0].split(';')[0]
 
-    // Authenticate administrator using TOTP.
+    const adminHeaders={...headers,Origin:process.env.ADMIN_ORIGIN!}
+    const ordinary=await request(server).post('/api/v1/auth/login').set(headers)
+      .send({email:administrator.email,password}).expect(200)
+    expect(ordinary.body.platformAdmin).toBe(false)
+    const ordinaryCookie=ordinary.headers['set-cookie'][0].split(';')[0]
+    await request(server).get('/api/v1/platform/health').set(adminHeaders)
+      .set('Cookie',ordinaryCookie.replace('ws_session','ws_admin_session')).expect(401)
+    await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({email:administrator.email,password}).expect(400)
+    const otp = generateTotp(secret)
+    await request(server).post('/api/v1/platform/auth/login').set(headers)
+      .send({email:administrator.email,password,otp}).expect(403)
+    await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({email:owner.email,password,otp}).expect(401)
+    const wrongAdminPassword = await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({email:administrator.email,password:`${password}-wrong`,otp:generateTotp(secret)}).expect(401)
+    const unknownAdmin = await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({email:`${randomUUID()}@unknown.test`,password,otp:generateTotp(secret)}).expect(401)
+    expect(wrongAdminPassword.body.error).toEqual(unknownAdmin.body.error)
     const adminLogin = await request(server)
-      .post('/api/v1/auth/login')
-      .set(headers)
+      .post('/api/v1/platform/auth/login')
+      .set(adminHeaders)
       .send({
         email: administrator.email,
         password,
-        otp: generateTotp(secret)
+        otp
       })
       .expect(200)
 
     const adminCookie = adminLogin.headers['set-cookie'][0].split(';')[0]
+    expect(adminCookie).toMatch(/^ws_admin_session=/)
+    expect(adminLogin.headers['set-cookie'][0]).toContain('Path=/api/v1/platform')
+    expect(adminLogin.headers['set-cookie'][0]).toContain('HttpOnly')
+    expect(adminLogin.headers['set-cookie'][0]).toContain('SameSite=Strict')
+    await request(server).get('/api/v1/auth/me').set('Cookie',adminCookie.replace('ws_admin_session','ws_session')).expect(401)
+    await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({ email: administrator.email, password, otp }).expect(401)
 
     const root = `/api/v1/organisations/${org.id}`
 
@@ -134,6 +151,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     // Verify administrator directory access.
     const directory = await request(server)
       .get('/api/v1/platform/organisations')
+      .set(adminHeaders)
       .set('Cookie', adminCookie)
       .expect(200)
 
@@ -184,7 +202,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     // Administrator confirms payment.
     const confirmed = await request(server)
       .post(reviewPath)
-      .set(headers)
+      .set(adminHeaders)
       .set('Cookie', adminCookie)
       .send({ decision: 'confirmed' })
       .expect(201)
@@ -215,7 +233,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     // Repeated confirmation must not extend subscription twice.
     await request(server)
       .post(reviewPath)
-      .set(headers)
+      .set(adminHeaders)
       .set('Cookie', adminCookie)
       .send({ decision: 'confirmed' })
       .expect(201)
@@ -225,7 +243,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     // A confirmed decision cannot be reversed.
     await request(server)
       .post(reviewPath)
-      .set(headers)
+      .set(adminHeaders)
       .set('Cookie', adminCookie)
       .send({ decision: 'rejected' })
       .expect(409)
@@ -239,7 +257,7 @@ it('confirms and rejects manual payments using a valid MFA administrator session
 
     const rejected = await request(server)
       .post(`/api/v1/platform/payments/${second.body.id}/review`)
-      .set(headers)
+      .set(adminHeaders)
       .set('Cookie', adminCookie)
       .send({ decision: 'rejected' })
       .expect(201)
@@ -249,8 +267,16 @@ it('confirms and rejects manual payments using a valid MFA administrator session
     // Rejection must preserve the active subscription.
     expect(await subscription()).toEqual(activated)
 
+    // Rotation rejects a reused secret. A successful rotation invalidates the old session.
+    await expect(provisionAdmin({ ...operator, ADMIN_MFA_ACTION: 'rotate' })).rejects.toThrow()
+    await request(server).get('/api/v1/platform/health').set(adminHeaders).set('Cookie', adminCookie).expect(200)
+    const replacement = Array.from(randomBytes(32), n => alphabet[n % 32]).join('')
+    await provisionAdmin({ ...operator, ADMIN_MFA_ACTION: 'rotate', ADMIN_TOTP_SECRET: replacement })
+    await request(server).get('/api/v1/platform/health').set(adminHeaders).set('Cookie', adminCookie).expect(401)
+    const rotated = await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
+      .send({ email: administrator.email, password, otp: generateTotp(replacement) }).expect(200)
+    expect(rotated.body.id).toBe(administrator.id)
   } finally {
-    await migrator.$disconnect()
     await app.close()
   }
 

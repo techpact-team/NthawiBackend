@@ -1,8 +1,14 @@
-import { Global, Injectable, Module, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
-import { PrismaClient } from '@prisma/client'
+import { Global, Injectable, Module, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common'
+import { Prisma, PrismaClient } from '@prisma/client'
 
 @Injectable()
 export class Database extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  constructor(@Optional() options?: Prisma.PrismaClientOptions) {
+    // A loaded host must not turn a short connection wait into a 504. All
+    // interactive transactions use one bounded, explicit policy.
+    super({ ...options, transactionOptions: { maxWait: 10_000, timeout: 15_000, ...options?.transactionOptions } })
+  }
+
   async onModuleInit() {
     await this.$connect()
     const [role] = await this.$queryRaw<{ safe: boolean }[]>`

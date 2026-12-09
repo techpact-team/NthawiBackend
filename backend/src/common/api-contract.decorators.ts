@@ -3,7 +3,7 @@ import { ApiCookieAuth, ApiExtraModels, ApiHeader, ApiParam, ApiQuery, ApiRespon
 import { ApiErrorResponse } from './api-contract.dto'
 
 export function ApiContractErrors(options: { rateLimited?: boolean; unavailable?: boolean } = {}) {
-  const statuses = [400, 401, 403, 404, 409, 413, 500, ...(options.rateLimited ? [429] : []), ...(options.unavailable ? [503] : [])]
+  const statuses = [400, 401, 403, 404, 408, 409, 413, 500, 503, 504, ...(options.rateLimited ? [429] : [])]
   return applyDecorators(...statuses.map(status => ApiResponse({
     status,
     type: ApiErrorResponse,
@@ -13,6 +13,8 @@ export function ApiContractErrors(options: { rateLimited?: boolean; unavailable?
       403: 'The account lacks permission, tenant membership, or the required write-request header/origin.',
       404: 'The requested resource does not exist in the accessible scope.',
       409: 'The operation conflicts with the current resource state.',
+      408: 'The request timed out.',
+      504: 'The service transaction timed out.',
       413: 'The JSON request exceeds the 32 KB limit.',
       429: 'The endpoint rate limit was reached.',
       500: 'The request failed. The response does not include internal error details.',

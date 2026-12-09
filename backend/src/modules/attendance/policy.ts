@@ -1,7 +1,8 @@
 export function geofence(distance:number,accuracy:number,radius:number,maximum:number) {
-  if(accuracy>maximum) return 'REVIEW_REQUIRED'
-  if(distance+accuracy<=radius) return 'ACCEPTED'
-  return distance-accuracy>radius?'REJECTED':'REVIEW_REQUIRED'
+  if(accuracy>maximum) return { status:'REVIEW_REQUIRED', code:'low_accuracy', detail:'uncertainty_over_limit' } as const
+  if(distance+accuracy<=radius) return { status:'ACCEPTED' } as const
+  if(distance-accuracy>radius) return { status:'REJECTED', code:'outside_boundary' } as const
+  return { status:'REVIEW_REQUIRED', code:'low_accuracy', detail:'boundary_overlap' } as const
 }
 export function arrival(at:Date,start:Date,grace:number) {
   const elapsed=at.getTime()-start.getTime()

@@ -1,6 +1,8 @@
 import { Type } from 'class-transformer'
 import { ApiProperty,ApiPropertyOptional } from '@nestjs/swagger'
-import { IsDefined, IsIn, IsISO8601, IsLatitude, IsLongitude, IsNumber, IsUUID, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator'
+import { IsIn, IsNumber, IsObject, IsUUID, Matches, Max, Min, ValidateIf, ValidateNested } from 'class-validator'
+import { CaptureTimestamp, Coordinates } from '../../common/location'
+import { AssertionInput } from './personal-credential.dto'
 
 class Credential {
   @ApiProperty({enum:['QR','PIN'],description:'Selects which other credential fields are required.'})
@@ -9,18 +11,20 @@ class Credential {
   @ApiPropertyOptional({format:'uuid',description:'Required when method is PIN; must be omitted for QR.'}) @ValidateIf(c=>c.method==='PIN' || c.workplaceId!==undefined) @IsUUID() workplaceId?:string
   @ApiPropertyOptional({pattern:'^\\d{5}$',description:'Required when method is PIN; must be omitted for QR.'}) @ValidateIf(c=>c.method==='PIN' || c.pin!==undefined) @Matches(/^\d{5}$/) pin?:string
 }
-class Location {
-  @ApiProperty({minimum:-90,maximum:90}) @IsNumber() @IsLatitude() latitude!:number
-  @ApiProperty({minimum:-180,maximum:180}) @IsNumber() @IsLongitude() longitude!:number
+class Location extends Coordinates {
   @ApiProperty({minimum:0,maximum:10000}) @IsNumber() @Min(0) @Max(10000) accuracyMetres!:number
-  @ApiProperty({format:'date-time'}) @IsISO8601({strict:true}) @Matches(/(?:Z|[+-]\d\d:\d\d)$/) capturedAt!:string
+  @ApiProperty({format:'date-time',description:'Selected device reading with an explicit timezone. At most 120 seconds old or 30 seconds ahead of server time.'}) @CaptureTimestamp() capturedAt!:string
 }
-export class AttemptInput {
+export class AssertionRequest {
   @ApiProperty({format:'uuid'}) @IsUUID() clientRequestId!:string
   @ApiProperty({enum:['CHECK_IN','CHECK_OUT']}) @IsIn(['CHECK_IN','CHECK_OUT']) action!:'CHECK_IN'|'CHECK_OUT'
   @ApiProperty({ oneOf: [
     { type: 'object', required: ['method', 'token'], properties: { method: { type: 'string', enum: ['QR'] }, token: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' } }, additionalProperties: false },
     { type: 'object', required: ['method', 'workplaceId', 'pin'], properties: { method: { type: 'string', enum: ['PIN'] }, workplaceId: { type: 'string', format: 'uuid' }, pin: { type: 'string', pattern: '^\\d{5}$' } }, additionalProperties: false },
-  ], description: 'QR mode requires method and token. PIN mode requires method, workplaceId and a five-digit pin.' }) @IsDefined() @ValidateNested() @Type(()=>Credential) credential!:Credential
-  @ApiProperty({type:Location}) @IsDefined() @ValidateNested() @Type(()=>Location) location!:Location
+  ], description: 'QR mode requires method and token. PIN mode requires method, workplaceId and a five-digit pin.' }) @IsObject() @ValidateNested() @Type(()=>Credential) credential!:Credential
+  @ApiProperty({type:Location,description:'One selected position estimate; do not send a list of readings.'}) @IsObject() @ValidateNested() @Type(()=>Location) location!:Location
+}
+export class AttemptInput extends AssertionRequest {
+  @ApiPropertyOptional({type:AssertionInput,description:'Fresh personal WebAuthn assertion when attendance security is enforced.'})
+  @ValidateIf(o=>o.assertion!==undefined) @IsObject() @ValidateNested() @Type(()=>AssertionInput) assertion?:AssertionInput
 }

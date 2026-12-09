@@ -31,7 +31,7 @@ export class Tenants {
         const employee = await tx.employee.findFirst({where:{organisationId:m.organisationId,membershipId:m.id,status:'active'},select:{id:true}})
         const workplaces = m.role==='SUPERVISOR' ? await tx.supervisorWorkplace.findMany({where:{organisationId:m.organisationId,membershipId:m.id}}) : []
         result.push({organisationId:m.organisationId,organisationSlug:m.organisation.slug,organisationName:m.organisation.name,
-          role:m.role.toLowerCase(),employeeId:employee?.id,workplaceIds:workplaces.map(w=>w.workplaceId)})
+          role:m.role.toLowerCase(),manageAttendanceCredentials:m.manageAttendanceCredentials,employeeId:employee?.id,workplaceIds:workplaces.map(w=>w.workplaceId)})
       }
       return result
     })
@@ -48,7 +48,7 @@ export class Tenants {
         AND m.status='ACTIVE' AND o.status='ACTIVE' AND u.status='ACTIVE' FOR SHARE OF m,o,u`
       if (!active.length) throw new ForbiddenException()
       return work(tx, { organisationId, membershipId: membership.id, userId, role: active[0].role })
-    }, { timeout: 15_000 })
+    }, { maxWait: 10_000, timeout: 15_000 })
   }
   async provision(tx: Tx, userId: string, email: string, name: string) {
     const id = randomUUID()
@@ -60,6 +60,7 @@ export class Tenants {
     await tx.subscription.create({ data: { organisationId: id, planId: plan.id, priceSnapshotMinor: plan.priceMinor,
       trialEndsAt: new Date(Date.now() + 30 * 86400_000) } })
     await audit(tx, { organisationId: id, userId }, 'organisation.created', id)
+    await audit(tx, { organisationId: id, userId }, `attendance.security.${org.attendanceSecurity}`, id)
     return org
   }
   create(userId: string, name: string) {
