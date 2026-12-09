@@ -535,6 +535,20 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
       await fixtureDb.$disconnect()
     }
 
+    // The application role must be able to record invitation provenance during
+    // enrolment, but must not acquire broad administrator mutation privileges.
+    const [privileges] = await db.$queryRaw<{
+      updateInviter: boolean; updateUserId: boolean; deleteAdmin: boolean; deleteInvitation: boolean
+    }[]>`
+      SELECT
+        has_column_privilege(current_user, 'public.platform_admins', 'invited_by', 'UPDATE') AS "updateInviter",
+        has_column_privilege(current_user, 'public.platform_admins', 'user_id', 'UPDATE') AS "updateUserId",
+        has_table_privilege(current_user, 'public.platform_admins', 'DELETE') AS "deleteAdmin",
+        has_table_privilege(current_user, 'public.platform_admin_invitations', 'DELETE') AS "deleteInvitation"`
+    expect(privileges).toEqual({
+      updateInviter: true, updateUserId: false, deleteAdmin: false, deleteInvitation: false,
+    })
+
     const bootstrapEmail = `${randomUUID()}@admin.test`
     await provisionAdmin({
       MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL!,
@@ -562,6 +576,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
       .send({ token: bootstrapToken, otp: activateOtp }).expect(200)
     expect(activated.body.status).toBe('ACTIVE')
     expectOpenApiResponse('PlatformAuthController_activateInvitation', 200, activated.body)
+    expect(await db.platformAdmin.findUniqueOrThrow({
+      where: { id: activated.body.id }, select: { invitedBy: true, status: true },
+    })).toEqual({ invitedBy: null, status: 'ACTIVE' })
 
     // Bootstrap cannot run once an active Super Admin exists.
     await expect(provisionAdmin({
@@ -605,6 +622,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     const otp2 = genOtp(enrol2.body.secret)
     const activated2 = await request(server).post('/api/v1/platform/auth/invitations/activate').set(adminHeaders)
       .send({ token: token2, otp: otp2 }).expect(200)
+    expect(await db.platformAdmin.findUniqueOrThrow({
+      where: { id: activated2.body.id }, select: { invitedBy: true, status: true },
+    })).toEqual({ invitedBy: activated.body.userId, status: 'ACTIVE' })
 
     await db.platformAdmin.update({ where: { id: activated2.body.id }, data: { lastCounter: -1n } })
     const login2 = await request(server).post('/api/v1/platform/auth/login').set(adminHeaders)
