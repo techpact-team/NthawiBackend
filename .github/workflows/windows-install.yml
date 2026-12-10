@@ -1,0 +1,28 @@
+name: Verify Windows dependency installation
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-install:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Clean frozen-lockfile installation
+        run: pnpm install --frozen-lockfile
+      - name: Verify Argon2 native binding
+        working-directory: backend
+        run: node -e "const a=require('argon2'); (async()=>{const h=await a.hash('windows-ci-test'); if(!await a.verify(h,'windows-ci-test') || await a.verify(h,'wrong-password')) throw new Error('Argon2 verification failed'); console.log('Argon2 smoke test passed')})().catch(e=>{console.error(e);process.exit(1)})"
+      - name: Type checking
+        run: pnpm typecheck
+      - name: Build backend
+        run: pnpm build
