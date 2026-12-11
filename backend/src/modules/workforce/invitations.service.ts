@@ -37,7 +37,7 @@ export class Invitations {
   constructor(private db: Database, private mail: AuthMail) {}
 
   async issue(tx: Tx, e: Employee, shared = false) {
-    if (e.status !== 'invited' || e.membershipId || !e.email) throw new ConflictException()
+    if (e.status !== 'invited' || e.membershipId || !e.email) throw new ApiError('EMPLOYEE_NOT_INVITABLE')
     // Email issuance/resend replaces outstanding invitations.
     // Shared-link generation preserves existing valid invitations.
     if (!shared) {

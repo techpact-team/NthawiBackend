@@ -1,6 +1,6 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+﻿import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Employee, Prisma } from '@prisma/client'
-import { ApiError } from '../../common/api-error'
+import { ApiError, ApiErrorCode } from '../../common/api-error'
 import { createHmac } from 'node:crypto'
 import { secretKey } from '../../common/secrets'
 import { audit, requireRole, Tx, Workspace } from '../../database/tenant'
@@ -11,6 +11,25 @@ import { employeeReadiness } from '../attendance/employee-readiness'
 import { cancelRegistration } from '../attendance/device-registration'
 import { closeMissing } from '../attendance/attendance.service'
 import { generateShifts, reconcileFutureShifts } from '../schedules/shifts'
+
+/**
+ * Classifies a unique-index violation instead of returning a bare CONFLICT.
+ * Prisma does not report the violated partial index (meta.target is null), so
+ * the caller supplies the only classification its write can produce:
+ * - an edit can change no unique column except email;
+ * - creation holds the organisation lock (conflicting with every other tenant
+ *   transaction's FOR SHARE lock), so its explicit duplicate checks are
+ *   authoritative and a violation is an unexpected race: retrying the same
+ *   request is safe and then receives the precise classification.
+ */
+export function employeeUniqueViolation(error: unknown, fallback: ApiErrorCode): unknown {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return error
+  const target = JSON.stringify(error.meta?.target ?? '')
+  if (/create_request|createRequestId/.test(target)) return new ApiError('EMPLOYEE_REQUEST_CONFLICT')
+  if (/employee_number|employeeCode/.test(target)) return new ApiError('EMPLOYEE_ID_CONFLICT')
+  if (/email/.test(target)) return new ApiError('EMPLOYEE_EMAIL_EXISTS')
+  return new ApiError(fallback)
+}
 
 @Injectable()
 export class Employees {
@@ -47,6 +66,8 @@ export class Employees {
     const rows = await tx.employee.findMany({
       where: { organisationId: c.organisationId, id, ...scope },
       orderBy: { fullName: 'asc' },
+      // Internal idempotency metadata is never part of the employee API.
+      omit: { createRequestId: true, createRequestFingerprint: true },
       include: {
         assignments: { where: { ...effective(effectiveDay), isPrimary: true } },
         schedules: { where: effective(effectiveDay) },
@@ -54,8 +75,7 @@ export class Employees {
       },
     })
     const readiness = rows.length ? await employeeReadiness(tx, c.organisationId, rows.map(e => e.id)) : new Map()
-    return rows.map(({ assignments, schedules, membership, createRequestId, createRequestFingerprint, ...employee }) => ({
-      // Internal idempotency metadata is never part of the employee API.
+    return rows.map(({ assignments, schedules, membership, ...employee }) => ({
       ...employee,
       email: employee.email ?? '',
       ...readiness.get(employee.id)!,
@@ -172,7 +192,7 @@ export class Employees {
       e = await tx.employee.update({
         where: { id },
         data: { ...data, ...(alignStart && { employmentStartDate: effectiveDay }) },
-      })
+      }).catch(error => { throw employeeUniqueViolation(error, 'EMPLOYEE_EMAIL_EXISTS') })
       if (e.membershipId) {
         await tx.membership.updateMany({
           where: { id: e.membershipId, organisationId: c.organisationId, role: { not: 'OWNER' } },
@@ -182,12 +202,13 @@ export class Employees {
     } else {
       await allowance(tx, c, 'employee')
       const employeeCode = requestedCode?.trim() || await this.nextEmployeeCode(tx, c.organisationId)
-      if (requestedCode && await tx.employee.findFirst({ where: { organisationId: c.organisationId, employeeCode }, select: { id: true } }))
+      // Identifiers of removed employees stay reserved; generated codes skip them.
+      if (requestedCode?.trim() && await tx.employee.findFirst({ where: { organisationId: c.organisationId, employeeCode }, select: { id: true } }))
         throw new ApiError('EMPLOYEE_ID_CONFLICT')
       e = await tx.employee.create({
         data: { ...data, employeeCode, organisationId: c.organisationId, employmentStartDate: effectiveDay,
           createRequestId: clientRequestId ?? null, createRequestFingerprint: fingerprint },
-      })
+      }).catch(error => { throw employeeUniqueViolation(error, 'CONCURRENT_UPDATE') })
     }
 
     const workplaceChanged = await this.assignWorkplace(tx, c, e, workplaceId ?? null, effectiveDay)

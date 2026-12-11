@@ -41,11 +41,14 @@ const errors = {
   SCHEDULE_UNAVAILABLE: [409, 'Select an active schedule available in this organisation.'],
   EMPLOYEE_REQUEST_CONFLICT: [409, 'This creation request was already used for a different or removed employee. Start a new request.'],
   CONCURRENT_UPDATE: [409, 'Another transaction updated this record. Retry the same request.'],
+  EMPLOYEE_NOT_INVITABLE: [409, 'Only an invited employee who has not activated their account can receive an invitation.'],
+  ATTENDANCE_REQUEST_CONFLICT: [409, 'This request ID was already used for a different attendance attempt. Start a new attempt.'],
 } as const
 export const securityErrorCodes=Object.keys(errors)
+export type ApiErrorCode = keyof typeof errors
 
 export class ApiError extends HttpException {
-  constructor(readonly code: keyof typeof errors) {
+  constructor(readonly code: ApiErrorCode) {
     super(errors[code][1], errors[code][0])
   }
 }

@@ -1,6 +1,7 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Employee, Prisma, Workplace, PlannedShift } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
+import { ApiError } from '../../common/api-error'
 import { audit, Tx, Workspace } from '../../database/tenant'
 import { requestFingerprint } from './attendance-payload'
 import { freshCapture, validWorkplaceBoundary } from '../../common/location'
@@ -177,7 +178,7 @@ export class Attendance {
     const previous=await timed('idempotency',()=>tx.attendanceAttempt.findUnique({where:{organisationId_employeeId_clientRequestId:{organisationId:org,employeeId:emp,clientRequestId}},
       select:{requestFingerprint:true,receipt:true}}))
     if(previous) {
-      if(previous.requestFingerprint!==fingerprint) throw new ConflictException()
+      if(previous.requestFingerprint!==fingerprint) throw new ApiError('ATTENDANCE_REQUEST_CONFLICT')
       return previous.receipt
     }
     const attemptId=randomUUID()
