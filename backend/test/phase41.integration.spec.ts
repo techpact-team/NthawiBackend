@@ -293,10 +293,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
       })
     }
 
-    const [{ d1, d2, dToday }] = await run(tx => tx.$queryRaw<{ d1: Date; d2: Date; dToday: Date }[]>`
+    const [{ d1, d2 }] = await run(tx => tx.$queryRaw<{ d1: Date; d2: Date }[]>`
       SELECT (clock_timestamp() AT TIME ZONE timezone)::date - 4 AS d1,
-        (clock_timestamp() AT TIME ZONE timezone)::date - 3 AS d2,
-        (clock_timestamp() AT TIME ZONE timezone)::date AS "dToday"
+        (clock_timestamp() AT TIME ZONE timezone)::date - 3 AS d2
       FROM organisations WHERE id=${org.id}::uuid`)
 
     const mkShift = (empId: string, d: Date) => run(async tx => {
@@ -336,7 +335,9 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     const outsiderHdr = await loginOrdinary(outsider.email, password)
     const workerHdr = await loginOrdinary(u1.email, password)
     const from = d1.toISOString().slice(0, 10)
-    const to = dToday.toISOString().slice(0, 10)
+    // Use only the seeded historical shifts. Register.rows materialises today's
+    // shifts, whose attendance status changes with the actual server clock.
+    const to = d2.toISOString().slice(0, 10)
     const root = `/api/v1/organisations/${org.id}`
 
     const [summaryRes, analyticsRes] = await Promise.all([
@@ -347,6 +348,10 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
 
     expect(analyticsRes.body.workforce).toMatchObject({
       total: 4, active: 2, invited: 1, awaitingActivation: 1, deactivated: 1,
+    })
+    expect(summaryRes.body).toMatchObject({
+      expected: 3, checkedIn: 2, onTime: 1, late: 1, absent: 1,
+      overdue: 0, notYet: 0, checkedOut: 1, incomplete: 1,
     })
     expect(analyticsRes.body.attendance).toMatchObject({
       ...summaryRes.body,
