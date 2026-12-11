@@ -1,11 +1,11 @@
-﻿import { randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { createApp } from '../src/http'
 import { Database } from '../src/database/database.module'
 import { Tenants, Tx, Workspace } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
-import { expectOpenApiResponse } from './openapi-response.helper'
+import { expectStrictOpenApiResponse } from './openapi-response.helper'
 
 // Attendance-attempt idempotency and the supported offline model (Model B):
 // offline captures are submitted as correction requests, never as attendance.
@@ -101,7 +101,7 @@ describe('attendance idempotency and offline correction synchronisation', () => 
     // Concurrent identical submissions (double tap, retried request) produce one session.
     const concurrent = await Promise.all(Array.from({ length: 4 }, () => submit(alice.hdr, body).expect(201)))
     expect(concurrent[0].body).toMatchObject({ success: true, data: { action: 'CHECK_IN' } })
-    expectOpenApiResponse('AttendanceController_submit', 201, concurrent[0].body)
+    expectStrictOpenApiResponse('AttendanceController_submit', 201, concurrent[0].body)
     for (const res of concurrent) expect(res.body).toEqual(concurrent[0].body)
     const sessions = () => f.run(tx => tx.attendanceSession.count({ where: { organisationId: f.org.id, employeeId: alice.employee.id } }))
     const attempts = () => f.run(tx => tx.attendanceAttempt.count({ where: { organisationId: f.org.id, employeeId: alice.employee.id } }))
@@ -151,6 +151,29 @@ describe('attendance idempotency and offline correction synchronisation', () => 
     expect(+completed.checkOutAt!).toBeGreaterThanOrEqual(+completed.checkInAt!)
   }, 90_000)
 
+  it('limits workplace PIN guessing per employee and never echoes the PIN', async () => {
+    const server = app.getHttpServer()
+    const f = await fixture('Pin')
+    const [worker] = f.people
+    await f.shift(worker.employee.id, -30 * 60_000, 3 * 3600_000)
+    const pin: string = f.site.credentials.pin
+    const wrong = pin === '00000' ? '00001' : '00000'
+    const attempt = (p: string) => request(server).post(`${f.root}/attendance/attempts`).set(worker.hdr).send({
+      clientRequestId: randomUUID(), action: 'CHECK_IN', credential: { method: 'PIN', workplaceId: f.site.id, pin: p },
+      location: { latitude: f.site.latitude, longitude: f.site.longitude, accuracyMetres: 5, capturedAt: new Date().toISOString() },
+    }).expect(201)
+    for (let i = 0; i < 8; i++) {
+      const res = await attempt(wrong)
+      expect(res.body).toMatchObject({ success: false, error: { code: 'invalid_pin' } })
+      expect(JSON.stringify(res.body)).not.toContain(wrong)
+    }
+    // After eight failures in the window even the correct PIN is refused.
+    const limited = await attempt(pin)
+    expect(limited.body).toMatchObject({ success: false, error: { code: 'rate_limited' } })
+    expect(JSON.stringify(limited.body)).not.toContain(pin)
+    expect(await f.run(tx => tx.attendanceSession.count({ where: { employeeId: worker.employee.id } }))).toBe(0)
+  }, 90_000)
+
   it('accepts offline captures only as pending correction requests, idempotently and without attendance records', async () => {
     const server = app.getHttpServer()
     const f = await fixture('Drafts')
@@ -165,7 +188,7 @@ describe('attendance idempotency and offline correction synchronisation', () => 
 
     // Concurrent duplicate deliveries of one queued draft produce one correction.
     const results = await Promise.all(Array.from({ length: 3 }, () => sync(draft).expect(201)))
-    expectOpenApiResponse('CorrectionsController_create', 201, results[0].body)
+    expectStrictOpenApiResponse('CorrectionsController_create', 201, results[0].body)
     expect(results[0].body).toMatchObject({ status: 'pending', type: 'connection_failed', clientRequestId: draft.clientRequestId, proposedCheckIn: '08:04', proposedCheckOut: '16:58' })
     for (const r of results) expect(r.body.id).toBe(results[0].body.id)
     const corrections = () => f.run(tx => tx.attendanceCorrection.count({ where: { organisationId: f.org.id, employeeId: worker.employee.id } }))

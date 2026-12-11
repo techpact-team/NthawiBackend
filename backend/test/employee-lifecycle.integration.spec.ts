@@ -8,7 +8,7 @@ import { Database } from '../src/database/database.module'
 import { Tenants, Tx, Workspace } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
 import { employeeUniqueViolation } from '../src/modules/workforce/employees.service'
-import { expectOpenApiResponse } from './openapi-response.helper'
+import { expectStrictOpenApiResponse } from './openapi-response.helper'
 
 // Phase 43 employee creation and lifecycle regressions. Each scenario asserts the
 // committed database state as well as the API response.
@@ -58,7 +58,7 @@ describe('employee creation reliability and lifecycle', () => {
     const email = `  Mixed.Case-${randomUUID()}@Lifecycle.TEST `
     const created = await request(server).post(`${a.root}/employees`).set(a.hdr)
       .send(input({ email, workplaceId: site.id, scheduleId: schedule.id, clientRequestId: randomUUID() })).expect(201)
-    expectOpenApiResponse('EmployeeController_create', 201, created.body)
+    expectStrictOpenApiResponse('EmployeeController_create', 201, created.body)
     expect(created.body).toMatchObject({ email: email.trim().toLowerCase(), employeeCode: 'EMP-0001', status: 'invited', workplaceId: site.id, scheduleId: schedule.id })
     expect(await counts(a.run, a.org.id)).toEqual({ employees: 1, invitations: 1, mail: 1, assignments: 1, schedules: 1, audit: 1 })
     // Email duplicate detection uses the normalised address.

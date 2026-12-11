@@ -66,8 +66,8 @@ export class Employees {
     const rows = await tx.employee.findMany({
       where: { organisationId: c.organisationId, id, ...scope },
       orderBy: { fullName: 'asc' },
-      // Internal idempotency metadata is never part of the employee API.
-      omit: { createRequestId: true, createRequestFingerprint: true },
+      // Internal idempotency and lifecycle metadata are not part of the employee API.
+      omit: { createRequestId: true, createRequestFingerprint: true, removedAt: true },
       include: {
         assignments: { where: { ...effective(effectiveDay), isPrimary: true } },
         schedules: { where: effective(effectiveDay) },

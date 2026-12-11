@@ -60,6 +60,8 @@ export class Corrections {
         workplaceId: sites ? { in: sites.map(s => s.id) } : undefined,
       },
       orderBy: { createdAt: 'desc' },
+      // The request fingerprint is internal idempotency metadata, not part of the contract.
+      omit: { requestFingerprint: true },
     })
     const shifts = rows.length
       ? await tx.plannedShift.findMany({
