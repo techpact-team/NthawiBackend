@@ -48,13 +48,21 @@ export function safeHttpStatus(exception: unknown) {
 class SafeErrors implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost) {
     const status = safeHttpStatus(exception)
+    const domainError = exception instanceof ApiError ? exception :
+      exception instanceof Prisma.PrismaClientKnownRequestError && exception.code === 'P2034'
+        ? new ApiError('CONCURRENT_UPDATE') : undefined
+    if (status === 409) {
+      const req = host.switchToHttp().getRequest<Request & { requestId?: string }>()
+      log.warn({ event: 'api.conflict', requestId: req.requestId,
+        code: domainError?.code ?? (exception instanceof Prisma.PrismaClientKnownRequestError ? exception.code : 'CONFLICT') })
+    }
     if (status >= 500) {
       const req = host.switchToHttp().getRequest<Request & { requestId?: string }>()
       log.error({ event: 'api.request_failed', requestId: req.requestId, status,
         errorType: exception instanceof Error ? exception.name : typeof exception })
       if (process.env.SENTRY_DSN) Sentry.captureMessage('API request failed', { level: 'error', tags: { status: String(status) } })
     }
-    fail(host.switchToHttp().getResponse<Response>(), status, exception instanceof ApiError ? exception : undefined)
+    fail(host.switchToHttp().getResponse<Response>(), status, domainError)
   }
 }
 

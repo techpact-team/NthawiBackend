@@ -116,6 +116,35 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     expect(nextA.body.employeeCode).toBe('EMP-0007')
   }, 60_000)
 
+  it('explains employee creation conflicts and replays one creation without consuming another slot', async () => {
+    const server = app.getHttpServer()
+    const password = randomUUID()
+    const owner = await db.user.create({ data: { email: `${randomUUID()}@reliability.test`, fullName: 'Reliability Owner', passwordHash: await hashPassword(password), status: 'ACTIVE', emailVerifiedAt: new Date() } })
+    const org = await tenants.create(owner.id, 'Creation reliability')
+    const hdr = await loginOrdinary(owner.email, password)
+    const path = `/api/v1/organisations/${org.id}/employees`
+    const input = { fullName: 'Retry employee', email: `${randomUUID()}@reliability.test`, position: 'Staff', role: 'employee', clientRequestId: randomUUID() }
+    const create = (body: object) => request(server).post(path).set(hdr).send(body)
+    const invalid = await create({ ...input, workplaceId: randomUUID() }).expect(409)
+    expect(invalid.body.error.code).toBe('WORKPLACE_UNAVAILABLE')
+    const invalidSchedule = await create({ ...input, scheduleId: randomUUID() }).expect(409)
+    expect(invalidSchedule.body.error.code).toBe('SCHEDULE_UNAVAILABLE')
+    const [first, replay] = await Promise.all([create(input).expect(201), create(input).expect(201)])
+    expect(first.body.id).toBe(replay.body.id)
+    expect(first.body.employeeCode).toBe('EMP-0001')
+    expect(first.body).not.toHaveProperty('createRequestId')
+    expect(first.body).not.toHaveProperty('createRequestFingerprint')
+    expectOpenApiResponse('EmployeeController_create', 201, first.body)
+    expect((await create({ ...input, clientRequestId: randomUUID() }).expect(409)).body.error.code).toBe('EMPLOYEE_EMAIL_EXISTS')
+    expect((await create({ ...input, fullName: 'Changed input' }).expect(409)).body.error.code).toBe('EMPLOYEE_REQUEST_CONFLICT')
+    for (let i = 0; i < 2; i++) await create({ ...input, email: `${randomUUID()}@reliability.test`, clientRequestId: randomUUID() }).expect(201)
+    expect((await create({ ...input, email: `${randomUUID()}@reliability.test`, clientRequestId: randomUUID() }).expect(409)).body.error.code).toBe('EMPLOYEE_LIMIT_REACHED')
+    expect((await create(input).expect(201)).body.id).toBe(first.body.id)
+    await request(server).delete(`${path}/${first.body.id}`).set(hdr).expect(204)
+    expect((await create(input).expect(409)).body.error.code).toBe('EMPLOYEE_REQUEST_CONFLICT')
+    expect((await create({ ...input, clientRequestId: randomUUID() }).expect(201)).body.employeeCode).toBe('EMP-0004')
+  }, 60_000)
+
   it('fixes clock-in eligibility, schedule/workplace reassignment, overnight shifts, timezones, and distinguishable business errors', async () => {
     const server = app.getHttpServer()
     const password = randomUUID()

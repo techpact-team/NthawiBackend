@@ -33,6 +33,8 @@ export class CreateWorkplaceInput extends WorkplaceInput {
   declare locationSource: LocationSource
 }
 export class EmployeeInput {
+  @ApiPropertyOptional({ format: 'uuid', description: 'Stable creation request identifier for safe retries. Omit on update.' })
+  @ValidateIf((_, v) => v !== undefined) @IsUUID() clientRequestId?: string
   @ApiProperty({ minLength: 2, maxLength: 120 })
   @IsString() @Length(2,120) fullName!: string
   @ApiProperty({ format: 'email', maxLength: 254 })

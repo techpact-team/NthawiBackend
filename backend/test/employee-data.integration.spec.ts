@@ -41,7 +41,8 @@ it('reads the current roster for the organisation-local weekday without needing 
     const employee={email:`${randomUUID()}@schedule.test`,fullName:'Roster employee',employeeCode:'ROSTER-1',position:'Staff',role:'employee'}
     await db.user.create({data:{email:employee.email,fullName:employee.fullName,passwordHash:owner.passwordHash,
       status:'ACTIVE',emailVerifiedAt:new Date()}})
-    await api.post(`${root}/employees`).set(employer).send({...employee,scheduleId:foreign.id}).expect(404)
+    const unavailable = await api.post(`${root}/employees`).set(employer).send({...employee,scheduleId:foreign.id}).expect(409)
+    expect(unavailable.body.error.code).toBe('SCHEDULE_UNAVAILABLE')
     const saved=(await api.post(`${root}/employees`).set(employer).send({...employee,scheduleId:schedule.id}).expect(201)).body
     expect(saved.scheduleId).toBe(schedule.id)
     const link=(await api.post(`${root}/employees/${saved.id}/activation-link`).set(employer).expect(201)).body.activationLink

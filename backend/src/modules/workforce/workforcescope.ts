@@ -1,4 +1,5 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common'
+import { ForbiddenException } from '@nestjs/common'
+import { ApiError } from '../../common/api-error'
 import { Prisma } from '@prisma/client'
 import { Tx, Workspace } from '../../database/tenant'
 
@@ -10,7 +11,7 @@ export async function allowance(tx: Tx, c: Workspace, kind: 'employee'|'workplac
   const where = { organisationId:c.organisationId }
   const count = kind === 'employee' ? await tx.employee.count({ where:{ ...where,status:{notIn:['deactivated','removed']} } })
     : await tx.workplace.count({ where:{ ...where,status:'active' } })
-  if (count >= bound) throw new ConflictException()
+  if (count >= bound) throw new ApiError(kind === 'employee' ? 'EMPLOYEE_LIMIT_REACHED' : 'WORKPLACE_LIMIT_REACHED')
 }
 export async function localDate(tx: Tx, c: Workspace, timezone?: string) {
   if (timezone) {
