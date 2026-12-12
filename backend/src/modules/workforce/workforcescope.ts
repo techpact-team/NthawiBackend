@@ -1,5 +1,6 @@
 import { ForbiddenException } from '@nestjs/common'
 import { ApiError } from '../../common/api-error'
+import { employeeLimitEnforced } from '../../config/environment'
 import { Prisma } from '@prisma/client'
 import { Tx, Workspace } from '../../database/tenant'
 
@@ -7,7 +8,9 @@ export async function allowance(tx: Tx, c: Workspace, kind: 'employee'|'workplac
   await tx.$queryRaw`SELECT id FROM subscriptions WHERE organisation_id=${c.organisationId}::uuid FOR UPDATE`
   const sub = await tx.subscription.findUniqueOrThrow({ where:{organisationId:c.organisationId}, include:{ plan:true } })
   const bound = kind === 'employee' ? sub.plan.employeeLimit : sub.plan.workplaceLimit
-  if (bound === null) return
+  // While the pilot suspends the employee limit, the row lock above still
+  // serialises concurrent creations; the workplace limit is unaffected.
+  if (bound === null || (kind === 'employee' && !employeeLimitEnforced())) return
   const where = { organisationId:c.organisationId }
   const count = kind === 'employee' ? await tx.employee.count({ where:{ ...where,status:{notIn:['deactivated','removed']} } })
     : await tx.workplace.count({ where:{ ...where,status:'active' } })

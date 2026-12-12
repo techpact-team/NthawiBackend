@@ -1,5 +1,6 @@
 import { Body, ConflictException, Controller, Delete, ForbiddenException, Get, HttpCode, Injectable, Module, NotFoundException, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common'
 import { IsArray, IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator'
+import { employeeLimitEnforced } from '../../config/environment'
 import { Database } from '../../database/database.module'
 import { audit, requireRole, Tenants, Tx } from '../../database/tenant'
 import type { Identity } from '../auth/auth.service'
@@ -44,7 +45,8 @@ class WorkspaceOperations {
       requireRole(c,'OWNER')
       const s=await tx.subscription.findUniqueOrThrow({where:{organisationId:c.organisationId},include:{plan:true}})
       return {organisationId:c.organisationId,planId:s.plan.name.toLowerCase(),status:s.status==='TRIAL'?'trialing':s.status.toLowerCase(),
-        trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{notIn:['deactivated','removed']}}})}
+        trialEndsAt:s.trialEndsAt,currentPeriodEnd:s.periodEnd,activeEmployees:await tx.employee.count({where:{organisationId:c.organisationId,status:{notIn:['deactivated','removed']}}}),
+        employeeLimitEnforced:employeeLimitEnforced()}
     })
   }
   @Get('payments') @ApiOrganisationPath() @ApiOperation({ summary: 'List manual payment submissions (owner only).' }) @ApiContractResponse(200, [PaymentResponse], 'Payment records ordered by submission time.')
