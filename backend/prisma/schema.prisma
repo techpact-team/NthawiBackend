@@ -227,6 +227,8 @@ model Employee {
   membershipId String? @map("membership_id") @db.Uuid
   membership Membership? @relation(fields:[organisationId,membershipId],references:[organisationId,id],onDelete:Restrict)
   employeeCode String @map("employee_number")
+  createRequestId String? @map("create_request_id") @db.Uuid
+  createRequestFingerprint String? @map("create_request_fingerprint")
   replacementRequestedAt DateTime? @map("replacement_requested_at") @db.Timestamptz(3)
   fullName String @map("full_name")
   email String?
@@ -246,6 +248,7 @@ model Employee {
   @@unique([organisationId,id])
   @@unique([organisationId,membershipId])
   @@unique([organisationId,employeeCode])
+  @@unique([organisationId,createRequestId], map: "employees_creation_request_key")
   @@index([organisationId,status])
   @@map("employees")
 }

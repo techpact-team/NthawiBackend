@@ -404,6 +404,7 @@ export class CorrectionResponse {
   @ApiProperty({ format: 'date-time' }) createdAt!: Date
   @ApiProperty({ format: 'date' }) date!: string
   @ApiProperty({ format: 'date-time' }) submittedAt!: Date
+  @ApiProperty({ type: 'string', format: 'uuid', nullable: true, description: 'Idempotency key supplied with the submission (body clientRequestId or Idempotency-Key header); null when none was supplied.' }) clientRequestId!: string | null
   @ApiPropertyOptional({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) proposedCheckIn?: string
   @ApiPropertyOptional({ type: 'string', pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }) proposedCheckOut?: string
   @ApiProperty({ type: [CorrectionHistoryItemResponse] }) history!: CorrectionHistoryItemResponse[]

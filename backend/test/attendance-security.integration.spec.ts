@@ -194,9 +194,10 @@ describe('attendance personal credential policy', () => {
     expect(retry.body).toEqual(accepted.body)
     expect((await get(`/attendance/attempts/by-request/${requestId}`,workerCookie).expect(200)).body).toEqual(accepted.body)
     const actionMismatch=await post('/attendance/attempts',workerCookie,{...body,action:'CHECK_OUT'}).expect(409)
-    expect(actionMismatch.body.error.code).toBe('CONFLICT')
+    // Phase 43: request-ID reuse is classified instead of a bare CONFLICT.
+    expect(actionMismatch.body.error.code).toBe('ATTENDANCE_REQUEST_CONFLICT')
     const conflicting=await post('/attendance/attempts',workerCookie,{...body,location:{...location,accuracyMetres:6}}).expect(409)
-    expect(conflicting.body.error.code).toBe('CONFLICT')
+    expect(conflicting.body.error.code).toBe('ATTENDANCE_REQUEST_CONFLICT')
     const replay=await post('/attendance/attempts',workerCookie,{...body,clientRequestId:randomUUID()})
     expect(replay.body).toMatchObject({success:false,error:{code:'attendance_verification_failed'}})
 

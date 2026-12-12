@@ -16,7 +16,7 @@ overrides:
   'zod@>=4.0.0 <4.6.6': 4.6.7
 
   # Security remediation
-  'cross-spawn@>=7.0.0 <7.1.1': 7.1.1
+  'cross-spawn@>=7.0.0 <7.1.2': 7.1.2
   'minimatch@>=11.0.6 <11.0.10': 11.0.10
   'test-exclude>minimatch': 11.0.10
   'glob@>=10 <14.0.6': 14.0.6

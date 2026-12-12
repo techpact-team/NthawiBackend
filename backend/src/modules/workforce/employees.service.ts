@@ -1,6 +1,8 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Employee, Prisma } from '@prisma/client'
-import { ApiError } from '../../common/api-error'
+import { ApiError, ApiErrorCode } from '../../common/api-error'
+import { createHmac } from 'node:crypto'
+import { secretKey } from '../../common/secrets'
 import { audit, requireRole, Tx, Workspace } from '../../database/tenant'
 import { EmployeeInput } from './workforce.dto'
 import { allowance, effective, localDate, workplaceScope } from './workforcescope'
@@ -9,6 +11,25 @@ import { employeeReadiness } from '../attendance/employee-readiness'
 import { cancelRegistration } from '../attendance/device-registration'
 import { closeMissing } from '../attendance/attendance.service'
 import { generateShifts, reconcileFutureShifts } from '../schedules/shifts'
+
+/**
+ * Classifies a unique-index violation instead of returning a bare CONFLICT.
+ * Prisma does not report the violated partial index (meta.target is null), so
+ * the caller supplies the only classification its write can produce:
+ * - an edit can change no unique column except email;
+ * - creation holds the organisation lock (conflicting with every other tenant
+ *   transaction's FOR SHARE lock), so its explicit duplicate checks are
+ *   authoritative and a violation is an unexpected race: retrying the same
+ *   request is safe and then receives the precise classification.
+ */
+export function employeeUniqueViolation(error: unknown, fallback: ApiErrorCode): unknown {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') return error
+  const target = JSON.stringify(error.meta?.target ?? '')
+  if (/create_request|createRequestId/.test(target)) return new ApiError('EMPLOYEE_REQUEST_CONFLICT')
+  if (/employee_number|employeeCode/.test(target)) return new ApiError('EMPLOYEE_ID_CONFLICT')
+  if (/email/.test(target)) return new ApiError('EMPLOYEE_EMAIL_EXISTS')
+  return new ApiError(fallback)
+}
 
 @Injectable()
 export class Employees {
@@ -45,6 +66,8 @@ export class Employees {
     const rows = await tx.employee.findMany({
       where: { organisationId: c.organisationId, id, ...scope },
       orderBy: { fullName: 'asc' },
+      // Internal idempotency and lifecycle metadata are not part of the employee API.
+      omit: { createRequestId: true, createRequestFingerprint: true, removedAt: true },
       include: {
         assignments: { where: { ...effective(effectiveDay), isPrimary: true } },
         schedules: { where: effective(effectiveDay) },
@@ -78,7 +101,8 @@ export class Employees {
     const hasFutureRows = overlapping.some(a => a.effectiveFrom > day)
     if (!hasFutureRows && (current?.workplaceId ?? null) === workplaceId) return false
     if (workplaceId) {
-      await tx.workplace.findFirstOrThrow({ where: { id: workplaceId, organisationId: c.organisationId, status: 'active' } })
+      if (!await tx.workplace.findFirst({ where: { id: workplaceId, organisationId: c.organisationId, status: 'active' }, select: { id: true } }))
+        throw new ApiError('WORKPLACE_UNAVAILABLE')
     }
     const toDelete = overlapping.filter(a => a.effectiveFrom >= day).map(a => a.id)
     if (toDelete.length) await tx.employeeWorkplace.deleteMany({ where: { id: { in: toDelete } } })
@@ -105,7 +129,8 @@ export class Employees {
     const hasFutureRows = overlapping.some(a => a.effectiveFrom > day)
     if (!hasFutureRows && (current?.scheduleId ?? null) === scheduleId) return false
     if (scheduleId) {
-      await tx.workSchedule.findFirstOrThrow({ where: { id: scheduleId, organisationId: c.organisationId, status: 'ACTIVE' } })
+      if (!await tx.workSchedule.findFirst({ where: { id: scheduleId, organisationId: c.organisationId, status: 'ACTIVE' }, select: { id: true } }))
+        throw new ApiError('SCHEDULE_UNAVAILABLE')
     }
     const toDelete = overlapping.filter(a => a.effectiveFrom >= day).map(a => a.id)
     if (toDelete.length) await tx.scheduleAssignment.deleteMany({ where: { id: { in: toDelete } } })
@@ -121,15 +146,35 @@ export class Employees {
 
   async save(tx: Tx, c: Workspace, input: EmployeeInput, id?: string) {
     requireRole(c, 'OWNER')
-    const { workplaceId, scheduleId, employeeCode: requestedCode, ...rawData } = input
+    const { workplaceId, scheduleId, employeeCode: requestedCode, clientRequestId, ...rawData } = input
     const data = { ...rawData, email: rawData.email.trim().toLowerCase() }
+    // The controller holds the organisation write lock for creation. Replays
+    // must be resolved before checking current plan limits or assignments.
+    const fingerprint = !id && clientRequestId ? createHmac('sha256', secretKey())
+      .update(JSON.stringify(['employee-create-v1', c.organisationId, data.fullName, data.email,
+        data.phone ?? null, data.position, data.role, requestedCode?.trim() || null,
+        workplaceId ?? null, scheduleId ?? null])).digest('hex') : null
+    if (!id && clientRequestId) {
+      const prior = await tx.employee.findFirst({ where: { organisationId: c.organisationId, createRequestId: clientRequestId } })
+      if (prior) {
+        if (prior.status === 'removed' || prior.createRequestFingerprint !== fingerprint)
+          throw new ApiError('EMPLOYEE_REQUEST_CONFLICT')
+        return (await this.list(tx, c, prior.id))[0]
+      }
+    }
+    const duplicate = await tx.employee.findFirst({ where: {
+      organisationId: c.organisationId, email: data.email, status: { not: 'removed' },
+      ...(id ? { id: { not: id } } : {}),
+    }, select: { id: true } })
+    if (duplicate) throw new ApiError('EMPLOYEE_EMAIL_EXISTS')
     const orgDay = await localDate(tx, c)
     let effectiveDay = orgDay
     if (workplaceId) {
-      const site = await tx.workplace.findFirstOrThrow({
+      const site = await tx.workplace.findFirst({
         where: { id: workplaceId, organisationId: c.organisationId, status: 'active' },
         select: { timezone: true },
       })
+      if (!site) throw new ApiError('WORKPLACE_UNAVAILABLE')
       const siteDay = await localDate(tx, c, site.timezone)
       if (siteDay < effectiveDay) effectiveDay = siteDay
     }
@@ -140,14 +185,14 @@ export class Employees {
       await tx.$queryRaw`SELECT id FROM employees WHERE id=${id}::uuid AND organisation_id=${c.organisationId}::uuid AND status<>'removed' FOR UPDATE`
       const old = await tx.employee.findFirstOrThrow({ where: { organisationId: c.organisationId, id, status: { not: 'removed' } } })
       previous = old
-      if (old.membershipId && old.email !== data.email) throw new ConflictException()
+      if (old.membershipId && old.email !== data.email) throw new ApiError('EMPLOYEE_EMAIL_LOCKED')
       if (old.email !== data.email) await cancelRegistration(tx, c, id)
       const alignStart = effectiveDay < old.employmentStartDate && old.status === 'invited' && old.employmentStartDate.getTime() === orgDay.getTime()
       // Existing employee identifiers are immutable on edit.
       e = await tx.employee.update({
         where: { id },
         data: { ...data, ...(alignStart && { employmentStartDate: effectiveDay }) },
-      })
+      }).catch(error => { throw employeeUniqueViolation(error, 'EMPLOYEE_EMAIL_EXISTS') })
       if (e.membershipId) {
         await tx.membership.updateMany({
           where: { id: e.membershipId, organisationId: c.organisationId, role: { not: 'OWNER' } },
@@ -157,9 +202,13 @@ export class Employees {
     } else {
       await allowance(tx, c, 'employee')
       const employeeCode = requestedCode?.trim() || await this.nextEmployeeCode(tx, c.organisationId)
+      // Identifiers of removed employees stay reserved; generated codes skip them.
+      if (requestedCode?.trim() && await tx.employee.findFirst({ where: { organisationId: c.organisationId, employeeCode }, select: { id: true } }))
+        throw new ApiError('EMPLOYEE_ID_CONFLICT')
       e = await tx.employee.create({
-        data: { ...data, employeeCode, organisationId: c.organisationId, employmentStartDate: effectiveDay },
-      })
+        data: { ...data, employeeCode, organisationId: c.organisationId, employmentStartDate: effectiveDay,
+          createRequestId: clientRequestId ?? null, createRequestFingerprint: fingerprint },
+      }).catch(error => { throw employeeUniqueViolation(error, 'CONCURRENT_UPDATE') })
     }
 
     const workplaceChanged = await this.assignWorkplace(tx, c, e, workplaceId ?? null, effectiveDay)
@@ -323,6 +372,7 @@ export class Employees {
         status: 'removed',
         removedAt: now,
         fullName: 'Removed employee',
+        createRequestFingerprint: null,
         email: null,
         phone: null,
         membershipId: null,

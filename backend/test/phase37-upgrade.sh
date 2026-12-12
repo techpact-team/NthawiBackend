@@ -97,6 +97,18 @@ COMMIT;
 SQL
   fi
 
+  if [[ $version == 202612100001_phase43_employee_reliability ]]; then
+
+    # Seed a permanently removed employee (Phase 41 shape) before Phase 43.
+    psql_test nthawi_app <<'SQL'
+BEGIN;
+SELECT set_config('app.organisation_id', '11111111-1111-4111-8111-111111111111', true);
+INSERT INTO employees(id, organisation_id, employee_number, full_name, email, job_title, status, removed_at)
+VALUES('44444444-4444-4444-8444-444444444444', ws_org(), 'EMP-0007', 'Removed employee', NULL, 'Staff', 'removed', now());
+COMMIT;
+SQL
+  fi
+
   if [[ $version == 202612050001_attendance_device_reference ]]; then
 
     # Preserve the historical application and Prisma schema.
@@ -204,6 +216,39 @@ BEGIN
   END IF;
 END $$;
 
+-- Verify Phase 43: existing employees are unchanged and creation-request
+-- idempotency is enforced by the database.
+DO $$
+BEGIN
+  IF (
+    SELECT count(*) FROM employees
+    WHERE id IN ('22222222-2222-4222-8222-222222222222', '44444444-4444-4444-8444-444444444444')
+      AND create_request_id IS NULL AND create_request_fingerprint IS NULL
+  ) <> 2 OR NOT EXISTS (
+    SELECT FROM employees
+    WHERE id = '44444444-4444-4444-8444-444444444444' AND status = 'removed' AND email IS NULL AND employee_number = 'EMP-0007'
+  ) THEN
+    RAISE EXCEPTION 'Phase 43 changed existing employee records';
+  END IF;
+
+  INSERT INTO employees(organisation_id, employee_number, full_name, email, job_title, create_request_id, create_request_fingerprint)
+  VALUES(ws_org(), 'P43-1', 'Retry', 'retry-1@example.invalid', 'Staff', '55555555-5555-4555-8555-555555555555', 'fingerprint');
+
+  BEGIN
+    INSERT INTO employees(organisation_id, employee_number, full_name, email, job_title, create_request_id, create_request_fingerprint)
+    VALUES(ws_org(), 'P43-2', 'Retry', 'retry-2@example.invalid', 'Staff', '55555555-5555-4555-8555-555555555555', 'fingerprint');
+    RAISE EXCEPTION 'Duplicate creation request accepted';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+
+  BEGIN
+    INSERT INTO employees(organisation_id, employee_number, full_name, email, job_title, create_request_id)
+    VALUES(ws_org(), 'P43-3', 'Retry', 'retry-3@example.invalid', 'Staff', '66666666-6666-4666-8666-666666666666');
+    RAISE EXCEPTION 'Creation request without fingerprint accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+
 -- Verify forced row-level security remains enabled.
 DO $$
 BEGIN
@@ -257,5 +302,6 @@ SQL
 echo 'Phase 36 upgrade compatibility verified.'
 echo 'v0.2.0 credential upgrade compatibility verified.'
 echo 'Phase 41 employee sequence backfill verified.'
+echo 'Phase 43 creation-request constraints and existing employees verified.'
 echo 'Forced row-level security and tenant isolation verified.'
 echo 'All historical database upgrade checks passed.'
