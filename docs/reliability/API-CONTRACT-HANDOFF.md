@@ -48,7 +48,7 @@ clients cannot depend on them:
 
 | Code | HTTP | Raised by | Previously |
 |---|---|---|---|
-| `EMPLOYEE_LIMIT_REACHED` | 409 | Create employee; reactivate employee | `CONFLICT` |
+| `EMPLOYEE_LIMIT_REACHED` | 409 | Create employee; reactivate employee. Only while `SubscriptionResponse.employeeLimitEnforced` is true (not during the free pilot) | `CONFLICT` |
 | `WORKPLACE_LIMIT_REACHED` | 409 | Create workplace, when a plan sets a workplace limit (the seeded plans set none) | `CONFLICT` |
 | `EMPLOYEE_EMAIL_EXISTS` | 409 | Create or edit employee | `CONFLICT` |
 | `EMPLOYEE_ID_CONFLICT` | 409 | Create employee with an `employeeCode` that is in use or reserved | `CONFLICT` |
@@ -81,6 +81,10 @@ reviewing an already-reviewed correction).
      form submission.
    - Show `EMPLOYEE_LIMIT_REACHED` with a link to the subscription or plan page.
      This is the case behind the production "Refresh the page…" report.
+   - Free pilot: when `GET /organisations/{org}/subscription` returns
+     `employeeLimitEnforced: false`, hide the allowance limit and upgrade
+     prompts. Keep handling a 409 `EMPLOYEE_LIMIT_REACHED` as a real error,
+     because enforcement can resume without a contract change.
    - Map `WORKPLACE_UNAVAILABLE` and `SCHEDULE_UNAVAILABLE` to the assignment
      fields. Note the status change from 404 to 409.
 3. **Generic conflict copy.** Replace the old `CONFLICT` copy ("Refresh the page

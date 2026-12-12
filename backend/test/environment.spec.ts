@@ -1,4 +1,4 @@
-import { environment } from '../src/config/environment'
+import { employeeLimitEnforced, environment } from '../src/config/environment'
 
 const valid = { APP_ORIGIN: 'http://localhost:3000', DATABASE_URL: 'postgres://nthawi_app@localhost/test' }
 it('accepts a development same-origin configuration', () => {
@@ -17,3 +17,12 @@ it.each([
   {APP_ORIGIN:'https://app.example.test',ADMIN_ORIGIN:'http://admin.example.test',NODE_ENV:'production'},
 ])('rejects an administrator origin that is not a distinct trusted origin',overrides=>
   expect(()=>environment({...valid,...overrides})).toThrow())
+it('suspends the plan employee limit for the free pilot unless enforcement is explicitly enabled', () => {
+  expect(environment(valid).employeeLimitEnforced).toBe(false)
+  expect(environment({ ...valid, EMPLOYEE_LIMIT_ENFORCED: '' }).employeeLimitEnforced).toBe(false)
+  expect(environment({ ...valid, EMPLOYEE_LIMIT_ENFORCED: 'false' }).employeeLimitEnforced).toBe(false)
+  expect(environment({ ...valid, EMPLOYEE_LIMIT_ENFORCED: 'true' }).employeeLimitEnforced).toBe(true)
+  expect(employeeLimitEnforced({ EMPLOYEE_LIMIT_ENFORCED: ' true ' })).toBe(true)
+})
+it.each(['TRUE', 'yes', '1', 'off'])('rejects the ambiguous employee limit setting %p at startup', value =>
+  expect(() => environment({ ...valid, EMPLOYEE_LIMIT_ENFORCED: value })).toThrow('EMPLOYEE_LIMIT_ENFORCED must be true or false.'))

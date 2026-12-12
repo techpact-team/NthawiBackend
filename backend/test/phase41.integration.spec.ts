@@ -42,6 +42,12 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
     await app?.close()
   })
 
+  const employeeLimitSetting = process.env.EMPLOYEE_LIMIT_ENFORCED
+  afterEach(() => {
+    if (employeeLimitSetting === undefined) delete process.env.EMPLOYEE_LIMIT_ENFORCED
+    else process.env.EMPLOYEE_LIMIT_ENFORCED = employeeLimitSetting
+  })
+
   async function loginOrdinary(email: string, password: string) {
     const res = await request(app.getHttpServer()).post('/api/v1/auth/login').set(headers).send({ email, password }).expect(200)
     return { ...headers, Cookie: res.headers['set-cookie'][0].split(';')[0] }
@@ -117,6 +123,7 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
   }, 60_000)
 
   it('explains employee creation conflicts and replays one creation without consuming another slot', async () => {
+    process.env.EMPLOYEE_LIMIT_ENFORCED = 'true' // Commercial enforcement; the pilot default suspends the limit.
     const server = app.getHttpServer()
     const password = randomUUID()
     const owner = await db.user.create({ data: { email: `${randomUUID()}@reliability.test`, fullName: 'Reliability Owner', passwordHash: await hashPassword(password), status: 'ACTIVE', emailVerifiedAt: new Date() } })

@@ -23,6 +23,7 @@
    - `SMTP_URL` and `MAIL_FROM` (see [SMTP configuration](#smtp-configuration))
    - Optional proxy/network settings (`PROXY_SUBNET=172.30.0.0/24`, `CADDY_PROXY_IP=172.30.0.2`, `TRUSTED_PROXY_IPS=172.30.0.2`). Choose an unused Docker subnet; keep the Caddy address inside it and set the trusted list to that exact address. The API trusts only the immediate Caddy peer, and the database stays off the proxy network. Do not configure a whole subnet or trust arbitrary `X-Forwarded-For` values.
    - Optional monitoring and object storage settings (`SENTRY_DSN`, `STORAGE_BUCKET`, `STORAGE_REGION`, `STORAGE_ENDPOINT`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `LOCATION_RETENTION_DAYS`)
+   - Optional `EMPLOYEE_LIMIT_ENFORCED`. Leave it unset during the free pilot (see [Free pilot employee limits](#free-pilot-employee-limits)).
 8. Run the first deployment with a reviewed immutable GHCR `@sha256:` API digest (see [Immutable image deployment](#immutable-image-deployment)). Ordinary API deployment proceeds before off-site backup credentials (`/etc/nthawi/backup.env` and `/etc/nthawi/restic-password`) are provisioned because the `backup` profile is not started.
 9. Note that `infrastructure/docker/20-roles.sh` runs **only** when the `db` Docker volume is created empty. Once the database and API are healthy, verify the admin user's email and enroll platform admin MFA on the operator host using `node dist/modules/auth/provision-admin.js` with an externally enrolled Base32 TOTP secret.
 
@@ -112,7 +113,19 @@ sudo -n /opt/nthawi/infrastructure/scripts/release.sh "ghcr.io/<owner>/<repo>-ap
 
 Before the first release under the new name, keep the existing secrets and select the same Compose project and database. In `/etc/nthawi/production.env`, set `COMPOSE_PROJECT_NAME` to the original project (previous defaults: `worksure` in production, `worksure-dev` locally), `POSTGRES_DB` to the existing database name, `APP_DB_USER=worksure_app`, and `MIGRATION_DB_USER=worksure_migrate`. This reuses the original volumes, roles, and migration history. For a locally run API, keep its existing database URLs. Fresh installs use `nthawi_app` and `nthawi_migrate`; their privileges include the roles referenced by the original migrations.
 
-On the server, install the new configuration under `/opt/nthawi` and move the protected environment and backup secrets to `/etc/nthawi`. In `/etc/nthawi/backup.env`, set `BACKUP_DB_ROLE=worksure_backup`, `RESTIC_HOST=worksure-db`, and `RESTIC_DUMP_NAME=worksure.dump` to continue the original backup series. When cutting over from the bundled web service, route the frontend hostname to its new host and set `APP_ORIGIN` accordingly. To keep existing browser sessions, retain the browser-visible API hostname or same-origin proxy.
+On the server, install the new configuration under `/opt/nthawi` and move the protected environment and backup secrets to `/etc/nthawi`.
+
+## Free pilot employee limits
+
+During the free pilot, the API does not apply the plan's employee limit. Owners can create and reactivate employees beyond the plan's `maxEmployees`, and `GET /api/v1/organisations/{org}/subscription` returns `employeeLimitEnforced: false`, so the frontend hides allowance and upgrade prompts. This is the default whenever `EMPLOYEE_LIMIT_ENFORCED` is unset, empty or `false`. Because the server runs its own copy of `compose.production.yml`, the image default is what applies until that copy is updated.
+
+To resume commercial enforcement:
+
+1. Copy the current `backend/compose.production.yml` to `/opt/nthawi/compose.production.yml`. It passes `EMPLOYEE_LIMIT_ENFORCED` to the API; older copies do not.
+2. Add `EMPLOYEE_LIMIT_ENFORCED=true` to `/etc/nthawi/production.env`.
+3. Recreate the API container, for example by redeploying the current reviewed digests with `release.sh`, and confirm that the subscription endpoint reports `employeeLimitEnforced: true`.
+
+Only `true` and `false` are accepted. Any other value stops the API at startup. Resuming enforcement keeps every existing employee. An organisation above its plan's limit cannot create or reactivate employees, and receives 409 `EMPLOYEE_LIMIT_REACHED`, until it drops below the limit or moves to a larger plan. In both modes, platform plan changes and payment confirmations refuse a plan smaller than the current headcount. Workplace limits are unaffected (the seeded plans set none). In `/etc/nthawi/backup.env`, set `BACKUP_DB_ROLE=worksure_backup`, `RESTIC_HOST=worksure-db`, and `RESTIC_DUMP_NAME=worksure.dump` to continue the original backup series. When cutting over from the bundled web service, route the frontend hostname to its new host and set `APP_ORIGIN` accordingly. To keep existing browser sessions, retain the browser-visible API hostname or same-origin proxy.
 
 ## Administrator MFA rotation
 

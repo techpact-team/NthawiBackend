@@ -522,6 +522,7 @@ export class SubscriptionResponse {
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) trialEndsAt!: Date | null
   @ApiProperty({ type: 'string', format: 'date-time', nullable: true }) currentPeriodEnd!: Date | null
   @ApiProperty({ type: 'integer', minimum: 0 }) activeEmployees!: number
+  @ApiProperty({ description: 'Whether the plan employee limit applies when creating or reactivating employees. False while the limit is suspended for the free pilot: no EMPLOYEE_LIMIT_REACHED is returned and no allowance or upgrade prompt should be shown. When true, the plan maxEmployees applies (null means unlimited).' }) employeeLimitEnforced!: boolean
 }
 
 export class PaymentResponse {

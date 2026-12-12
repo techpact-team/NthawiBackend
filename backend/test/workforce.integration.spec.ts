@@ -23,6 +23,11 @@ describe('workforce', () => {
     await app.init()
   })
   afterAll(async()=>{await app?.close()})
+  const employeeLimitSetting=process.env.EMPLOYEE_LIMIT_ENFORCED
+  afterEach(()=>{
+    if(employeeLimitSetting===undefined) delete process.env.EMPLOYEE_LIMIT_ENFORCED
+    else process.env.EMPLOYEE_LIMIT_ENFORCED=employeeLimitSetting
+  })
   it('requires an eligible employee, assignment, credential and shift even at the workplace centre', async () => {
     const tenants=app.get(Tenants), sites=app.get(Workplaces), attendance=app.get(Attendance)
     const user=await app.get(Database).user.create({data:{fullName:'Clock fixture',email:`${randomUUID()}@test.invalid`,
@@ -57,6 +62,7 @@ describe('workforce', () => {
   },30000)
 
   it('protects credentials, invitation redemption, concurrent quota and unrelated memberships', async () => {
+    process.env.EMPLOYEE_LIMIT_ENFORCED='true' // Commercial enforcement; the pilot default suspends the limit.
     const db=app.get(Database), tenants=app.get(Tenants), sites=app.get(Workplaces), staff=app.get(Employees)
     const password=randomUUID()
     const createUser=()=>db.user.create({data:{email:`${randomUUID()}@test.invalid`,fullName:'Test member',status:'ACTIVE',passwordHash:hash}})

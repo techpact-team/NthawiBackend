@@ -26,6 +26,11 @@ describe('employee creation reliability and lifecycle', () => {
     tenants = app.get(Tenants)
   })
   afterAll(async () => { await app?.close() })
+  const employeeLimitSetting = process.env.EMPLOYEE_LIMIT_ENFORCED
+  afterEach(() => {
+    if (employeeLimitSetting === undefined) delete process.env.EMPLOYEE_LIMIT_ENFORCED
+    else process.env.EMPLOYEE_LIMIT_ENFORCED = employeeLimitSetting
+  })
 
   async function owner(label: string, password = randomUUID()) {
     const user = await db.user.create({ data: { email: `${randomUUID()}@lifecycle.test`, fullName: `${label} Owner`, passwordHash: await hashPassword(password), status: 'ACTIVE', emailVerifiedAt: new Date() } })
@@ -101,6 +106,7 @@ describe('employee creation reliability and lifecycle', () => {
   }, 60_000)
 
   it('enforces the plan allowance under concurrency, counting invited and active but not deactivated or removed employees', async () => {
+    process.env.EMPLOYEE_LIMIT_ENFORCED = 'true' // Commercial enforcement; the pilot default suspends the limit.
     const server = app.getHttpServer()
     const a = await owner('Quota') // Micro trial: three employees
     const create = (o: object = {}) => request(server).post(`${a.root}/employees`).set(a.hdr).send(input(o))
@@ -125,6 +131,41 @@ describe('employee creation reliability and lifecycle', () => {
     expect((await request(server).patch(`${a.root}/employees/${e1.id}/status`).set(a.hdr).send({ active: true }).expect(200)).body.status).toBe('invited')
     expect(await live()).toBe(3)
     void e2
+  }, 60_000)
+
+  it('suspends the plan employee limit for the free pilot and reapplies it when enforcement resumes', async () => {
+    const server = app.getHttpServer()
+    const a = await owner('Pilot') // Micro trial: three employees when enforced
+    const create = () => request(server).post(`${a.root}/employees`).set(a.hdr).send(input())
+    const status = (id: string, active: boolean) => request(server).patch(`${a.root}/employees/${id}/status`).set(a.hdr).send({ active })
+    const live = () => a.run(tx => tx.employee.count({ where: { organisationId: a.org.id, status: { notIn: ['deactivated', 'removed'] } } }))
+    const subscription = async () => {
+      const res = await request(server).get(`${a.root}/subscription`).set(a.hdr).expect(200)
+      expectStrictOpenApiResponse('WorkspaceOperations_subscription', 200, res.body)
+      return res.body
+    }
+
+    // Pilot default (setting unset): creation and reactivation ignore the plan limit.
+    delete process.env.EMPLOYEE_LIMIT_ENFORCED
+    const first = (await create().expect(201)).body
+    for (let i = 0; i < 3; i++) await create().expect(201)
+    process.env.EMPLOYEE_LIMIT_ENFORCED = 'false'
+    // Concurrent creations past the former limit all commit, with distinct identifiers.
+    const racing = await Promise.all([create(), create(), create()])
+    expect(racing.map(r => r.status)).toEqual([201, 201, 201])
+    expect(new Set(racing.map(r => r.body.employeeCode)).size).toBe(3)
+    expect(await live()).toBe(7)
+    await status(first.id, false).expect(200)
+    expect((await status(first.id, true).expect(200)).body.status).toBe('invited')
+    expect(await subscription()).toMatchObject({ planId: 'micro', activeEmployees: 7, employeeLimitEnforced: false })
+
+    // Resumed enforcement keeps existing employees but refuses growth past the plan limit.
+    process.env.EMPLOYEE_LIMIT_ENFORCED = 'true'
+    expect((await create().expect(409)).body.error.code).toBe('EMPLOYEE_LIMIT_REACHED')
+    await status(first.id, false).expect(200)
+    expect((await status(first.id, true).expect(409)).body.error.code).toBe('EMPLOYEE_LIMIT_REACHED')
+    expect(await live()).toBe(6)
+    expect(await subscription()).toMatchObject({ activeEmployees: 6, employeeLimitEnforced: true })
   }, 60_000)
 
   it('keeps identifiers stable and reserved, locks accepted emails and classifies invitation lifecycle conflicts', async () => {

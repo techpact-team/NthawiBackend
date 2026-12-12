@@ -201,7 +201,7 @@ Correction requests contain the work date, reason, optional supporting info and 
 | `GET /organisations/{org}/reports/punctuality` | Member, role scoped | `200` same summary fields as attendance report |
 | `GET /organisations/{org}/reports/working-hours` | Member, role scoped | `200` same summary fields as attendance report |
 | `GET /organisations/{org}/reports/export` | Member, role scoped | `200 text/csv` attachment |
-| `GET /organisations/{org}/subscription` | Owner | `200` subscription state and active employee count |
+| `GET /organisations/{org}/subscription` | Owner | `200` subscription state, active employee count and `employeeLimitEnforced` (false while the free pilot suspends the plan employee limit) |
 | `GET /organisations/{org}/payments` | Owner | `200` manual payment records |
 | `POST /organisations/{org}/payments` | Owner | `201` `awaiting_confirmation` payment record |
 | `GET /organisations/{org}/notifications` | Member | `200` latest 200 membership notifications |

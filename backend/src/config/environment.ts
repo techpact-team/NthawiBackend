@@ -23,5 +23,15 @@ export function environment(env: NodeJS.ProcessEnv = process.env) {
     if (adminOrigin === origin.origin || admin.origin !== adminOrigin || !['https:', 'http:'].includes(admin.protocol) ||
         (production && admin.protocol !== 'https:')) throw Error('ADMIN_ORIGIN must be a distinct trusted origin.')
   }
-  return { origin: origin.origin, adminOrigin, port, production }
+  return { origin: origin.origin, adminOrigin, port, production, employeeLimitEnforced: employeeLimitEnforced(env) }
+}
+
+// The free pilot suspends the plan's employee limit, so unset or empty means not
+// enforced. Set EMPLOYEE_LIMIT_ENFORCED=true when commercial enforcement resumes.
+// environment() validates the value at startup; request paths read it from here.
+export function employeeLimitEnforced(env: NodeJS.ProcessEnv = process.env) {
+  const value = env.EMPLOYEE_LIMIT_ENFORCED?.trim() ?? ''
+  if (value === 'true') return true
+  if (value === 'false' || value === '') return false
+  throw new Error('EMPLOYEE_LIMIT_ENFORCED must be true or false.')
 }
