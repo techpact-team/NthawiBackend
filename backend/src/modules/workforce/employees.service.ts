@@ -1,4 +1,4 @@
-﻿import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
+import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common'
 import { Employee, Prisma } from '@prisma/client'
 import { ApiError, ApiErrorCode } from '../../common/api-error'
 import { createHmac } from 'node:crypto'
