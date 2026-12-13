@@ -35,7 +35,7 @@ Documentation was consolidated:
 | BE-09 | P1 | VERIFIED (local) | Security and performance | No defect found | No changes. Measurements are in the readiness report. | `pnpm audit --prod` and `pnpm audit`: no known vulnerabilities | n/a |
 | BE-10 | P0 | VERIFIED | Full test execution | Rate-limit exhaustion when new suites call invitation acceptance (25 per IP per 15 min) | The offline fixture links memberships directly | Local final run: lint 0 problems; typecheck OK; unit 51/51; contract 6/6; integration 19 suites, 51 tests passed; build OK; Docker image builds | `b596f3e` |
 | BE-11 | P0 | VERIFIED | CI/CD | n/a | No workflow changes. Images publish only on push to `main` or `v*` tags; deployment runs only from the frontend repository on `main`. | Linux and Windows pass on `d69d34d` and on `69eb5bd` (the last code commit). The documentation commit's runs are on the PR. | n/a |
-| BE-12 | P0 | VERIFIED (local) | Free pilot: employees cannot be registered past the plan limit (Micro: 3) | `allowance()` always applied the plan's `employeeLimit` | `EMPLOYEE_LIMIT_ENFORCED` (unset, empty or `false` = pilot, limit suspended; `true` = enforced; other values stop startup). `allowance()` skips the employee count while suspended but keeps the row lock. Additive required `SubscriptionResponse.employeeLimitEnforced`. Files: `environment.ts`, `workforcescope.ts`, `operations.module.ts`, `api-contract.dto.ts`, OpenAPI and generated types, Compose files, `deployment.md` | Local: lint and typecheck OK; unit 9 suites, 56 tests; contract 6/6; integration 19 suites, 52 tests (new pilot test; the three quota tests now pin enforcement) | `feat/pilot-employee-limit` |
+| BE-12 | P0 | VERIFIED | Free pilot: employees cannot be registered past the plan limit (Micro: 3) | `allowance()` always applied the plan's `employeeLimit` | `EMPLOYEE_LIMIT_ENFORCED` (unset, empty or `false` = pilot, limit suspended; `true` = enforced; other values stop startup). `allowance()` skips the employee count while suspended but keeps the row lock. Additive required `SubscriptionResponse.employeeLimitEnforced`. Files: `environment.ts`, `workforcescope.ts`, `operations.module.ts`, `api-contract.dto.ts`, OpenAPI and generated types, Compose files, `deployment.md` | Local: lint and typecheck OK; unit 9 suites, 56 tests; contract 6/6; integration 19 suites, 52 tests (new pilot test; the three quota tests now pin enforcement). Production image run black-box in production mode: pilot creates employees 4 and 5 on Micro and reactivates past the limit; `true` refuses the 4th with `EMPLOYEE_LIMIT_REACHED`; an invalid value stops startup. CI: PR #6 and main run 49007441417 pass; image published ([readiness §7](BACKEND-RELEASE-READINESS.md#7-ci-verification)) | `a72a67a`, `1e73f1c`; merged as `aabb12c` |
 
 ## Open items
 
@@ -49,5 +49,10 @@ Documentation was consolidated:
   `ATTENDANCE_REQUEST_CONFLICT`, send `clientRequestId` on employee creation,
   and re-pin to the published commit
   ([API-CONTRACT-HANDOFF.md](API-CONTRACT-HANDOFF.md)).
-- **Release decisions.** Merge, publication, the production migration and
-  deployment need explicit authorisation. None were performed.
+- **Release decisions.** Phase 43 (PR #5, `9b9ea18`) and the free pilot change
+  (PR #6, `aabb12c`) were merged with authorisation and their images published
+  by CI. The production migration and deployment still need explicit
+  authorisation; neither was performed.
+- **Ending the pilot.** Enforcement resumes only after an operator updates the
+  server's Compose copy and sets `EMPLOYEE_LIMIT_ENFORCED=true`
+  ([deployment.md](../../backend/docs/deployment.md#free-pilot-employee-limits)).
