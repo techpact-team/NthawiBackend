@@ -13,5 +13,7 @@ import { ReportsModule } from './modules/reports/reports.module'
 import { OperationsModule } from './modules/operations/operations.module'
 import { StorageModule } from './modules/storage/storage.module'
 
-@Module({ imports: [DatabaseModule, TenantModule, ScheduleModule.forRoot(), HealthModule, AuthModule, OrganisationsModule, WorkforceModule, SchedulesModule, AttendanceModule, CorrectionsModule, ReportsModule, OperationsModule, StorageModule] })
+import { CopilotModule } from './modules/copilot/copilot.module'
+
+@Module({ imports: [DatabaseModule, TenantModule, ScheduleModule.forRoot(), HealthModule, AuthModule, OrganisationsModule, WorkforceModule, SchedulesModule, AttendanceModule, CorrectionsModule, ReportsModule, OperationsModule, StorageModule, CopilotModule] })
 export class AppModule {}

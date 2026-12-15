@@ -26,7 +26,7 @@ class ScheduleDayOverrideInput extends ScheduleHoursInput {
   @ApiProperty({ type: 'integer', minimum: 0, maximum: 6, description: 'A weekday selected in days; Sunday=0 through Saturday=6.' })
   @IsInt() @Min(0) @Max(6) dayOfWeek!:number
 }
-class ScheduleInput extends ScheduleHoursInput {
+export class ScheduleInput extends ScheduleHoursInput {
   @ApiProperty({ minLength: 1, maxLength: 120 })
   @IsString() @Length(1,120) name!: string
   @ApiProperty({ type: [Number], minItems: 1, maxItems: 7, uniqueItems: true, items: { type: 'integer', minimum: 0, maximum: 6 }, example: [1,2,3,4,5] })
