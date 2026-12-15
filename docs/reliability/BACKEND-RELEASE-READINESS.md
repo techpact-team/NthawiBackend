@@ -9,6 +9,12 @@ report, test results and security review. Task-level status is in
 **Backend candidate: ready for review and merge, subject to the conditions
 below. Not deployed.**
 
+> **Update, 2026-12-12.** Phase 43 was merged as `9b9ea18` and the free pilot
+> employee-limit change as `aabb12c`. CI verified and published both images
+> (§7). Condition 1 is met. Conditions 2 and 3 still apply, and nothing has
+> been deployed. For `aabb12c`, the frontend must also sync
+> `SubscriptionResponse.employeeLimitEnforced`.
+
 - All backend gates that can be verified without production access pass,
   locally and in CI.
 - Merging, publishing the image, running the production migration and
@@ -192,7 +198,23 @@ supervised workplaces.
 | `69eb5bd` | Verify Windows dependency installation | https://github.com/techpact-team/NthawiBackend/actions/runs/48893580893 | success |
 
 Feature-branch runs do not publish images; publication happens only on push
-to `main` or `v*` tags, so **no image digest exists for this candidate**.
+to `main` or `v*` tags, so no image digest existed for the candidate before
+merge.
+
+### Published releases
+
+The digests come from each run's `backend-release` artifact and match the
+`docker push` line in the publish job log.
+
+| Release | Main commit | Verify and publish run | Image |
+|---|---|---|---|
+| Phase 43 (PR #5) | `9b9ea18bb180296920d77fb6f411dd6dd40341e8` | https://github.com/techpact-team/NthawiBackend/actions/runs/48950585068 | `ghcr.io/techpact-team/nthawibackend-api@sha256:f932b149f483fef802e15323c58b1fd12aa4ef73fa5cdfe161674bb28200f38d` |
+| Free pilot employee limit (PR #6) | `aabb12c18f5c2822cf93397b8b26bc0fe020194c` | https://github.com/techpact-team/NthawiBackend/actions/runs/49007441417 | `ghcr.io/techpact-team/nthawibackend-api@sha256:83caae9cec9e81642fa4be06f78d7abc3d2a82b276adcc5a03088bac2b88a960` |
+
+The Windows dependency installation workflow also passed on both commits
+(runs 48950585034 and 49007441411). A later documentation-only merge publishes
+a new image built from the same code, but the frontend should pin the release
+above that carries the contract it was tested against.
 
 ## 8. Local startup
 
