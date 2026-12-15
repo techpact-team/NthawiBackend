@@ -42,6 +42,9 @@ services:
       SMTP_URL: smtp://mail:1025
       MAIL_FROM: ${MAIL_FROM:-development@nthawi.test}
       EMPLOYEE_LIMIT_ENFORCED: ${EMPLOYEE_LIMIT_ENFORCED:-}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      AI_PILOT_USER_IDS: ${AI_PILOT_USER_IDS:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
     ports: ["127.0.0.1:3001:3001"]
     depends_on:
       migrate: { condition: service_completed_successfully }
