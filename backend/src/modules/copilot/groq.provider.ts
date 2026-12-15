@@ -1,4 +1,6 @@
-import { HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common'
+import { Injectable, ServiceUnavailableException } from '@nestjs/common'
+import { ApiError } from '../../common/api-error'
+import { log } from '../../common/diagnostics'
 import { Database } from '../../database/database.module'
 import { digest } from '../../common/secrets'
 import { model } from './copilot-policy'
@@ -23,31 +25,88 @@ const scopedTools=[
 ]
 export type ModelReply={text:string; call?:{name:string;args:unknown}}
 
+type TokenReservation = { key: string; expiresAt: Date; estimated: number }
+type LimitReason = 'minute' | 'day' | 'user-day' | 'large-request' | 'provider'
+
+const limitCopy: Record<LimitReason,string> = {
+  minute: 'Copilot is busy within the shared minute allowance. Try again in about a minute.',
+  day: 'The shared daily Copilot pilot allowance has been reached. Try again after it resets.',
+  'user-day': 'Your personal daily Copilot pilot allowance has been reached. Try again after it resets.',
+  'large-request': 'This request is too long for the pilot. Shorten your message or start a new conversation.',
+  provider: 'Groq is temporarily limiting Copilot requests. Try again later.',
+}
+
+// Keep the existing RATE_LIMITED wire code and expose only fixed safe messages.
+// Neither user content nor the upstream error body belongs in logs.
+function quotaError(reason: LimitReason, retryAfterSeconds?: number) {
+  log.info({ event:'copilot.rate_limited', reason, ...(retryAfterSeconds === undefined ? {} : { retryAfterSeconds }) })
+  const error = new ApiError('RATE_LIMITED')
+  error.message = reason === 'provider' && retryAfterSeconds !== undefined
+    ? 'Groq is temporarily limiting Copilot requests. Try again in about '+retryAfterSeconds+' seconds.'
+    : limitCopy[reason]
+  return error
+}
+
+// Static English instructions and JSON schemas tokenize far more compactly than
+// one token per byte. Use a padded estimate for the stable payload, full UTF-8
+// bytes for variable text, and the entire maximum completion budget. This is an
+// estimate, not an exact tokenizer. Reconcile provider-reported usage below.
+export function estimatePilotTokens(staticBody:string, userText:string, maxCompletion:number) {
+  return Math.ceil(Buffer.byteLength(staticBody,'utf8')/3) + Buffer.byteLength(userText,'utf8') + maxCompletion + 256
+}
+
 @Injectable()
 export class GroqProvider {
   constructor(private db:Database) {}
-  // Fixed windows beginning with the first reservation; database updates are atomic
-  // across API instances. Reserve conservatively and never refund failed requests.
-  async reserve(userId:string,tokenEstimate:number) {
-    if (tokenEstimate>6000) throw new HttpException('Pilot token allowance exceeded',429)
-    await this.db.$transaction(async tx=>{
-      const limits: [string,number,number,number][]=[
-        ['minute-requests',1,8,60],['day-requests',1,90,86400],
-        ['minute-tokens',tokenEstimate,6000,60],['day-tokens',tokenEstimate,160000,86400],
-        ['user-day:'+userId,1,20,86400],
+
+  // All request counters and token reservations are atomic across API instances.
+  // Keep the same shared limits and counter keys as the first pilot release.
+  async reserve(userId:string,tokenEstimate:number):Promise<TokenReservation[]> {
+    if (tokenEstimate>6000) throw quotaError('large-request')
+    return this.db.$transaction(async tx=>{
+      const reservations:TokenReservation[]=[]
+      const limits: [string,number,number,number,LimitReason][]=[
+        ['minute-requests',1,8,60,'minute'],['day-requests',1,90,86400,'day'],
+        ['minute-tokens',tokenEstimate,6000,60,'minute'],['day-tokens',tokenEstimate,160000,86400,'day'],
+        ['user-day:'+userId,1,20,86400,'user-day'],
       ]
-      for(const [scope,amount,limit,seconds] of limits) {
-        const [{hits}]=await tx.$queryRaw<{hits:number}[]>`
+      for(const [scope,amount,limit,seconds,reason] of limits) {
+        const key=digest('copilot-quota-v1:'+scope)
+        const [{hits,expiresAt}]=await tx.$queryRaw<{hits:number;expiresAt:Date}[]>`
           INSERT INTO rate_limit_counters(key,hits,expires_at)
-          VALUES (${digest('copilot-quota-v1:'+scope)},${amount}::int,now()+make_interval(secs=>${seconds}::int))
+          VALUES (${key},${amount}::int,now()+make_interval(secs=>${seconds}::int))
           ON CONFLICT(key) DO UPDATE SET
             hits=CASE WHEN rate_limit_counters.expires_at<=now() THEN excluded.hits ELSE rate_limit_counters.hits+excluded.hits END,
             expires_at=CASE WHEN rate_limit_counters.expires_at<=now() THEN excluded.expires_at ELSE rate_limit_counters.expires_at END
-          RETURNING hits`
-        if(hits>limit) throw new HttpException('Pilot quota reached',429)
+          RETURNING hits,expires_at AS "expiresAt"`
+        if(hits>limit) throw quotaError(reason)
+        if(scope==='minute-tokens'||scope==='day-tokens') reservations.push({key,expiresAt,estimated:amount})
       }
+      return reservations
     })
   }
+
+  // Refund only the difference proven by a successful provider usage receipt.
+  // Charge extra if the estimate was low. Never change a newer window or refund
+  // an ambiguous failure. Request counts are never refunded.
+  async reconcile(reservations:TokenReservation[], actual:unknown) {
+    if (typeof actual!=='number'||!Number.isSafeInteger(actual)||actual<=0||actual>1_000_000||!reservations.length) return
+    try {
+      await this.db.$transaction(async tx=>{
+        for(const {key,expiresAt,estimated} of reservations) {
+          const delta=actual-estimated
+          if(delta===0) continue
+          await tx.$executeRaw`
+            UPDATE rate_limit_counters SET hits=GREATEST(0,hits+${delta}::int)
+            WHERE key=${key} AND expires_at=${expiresAt} AND expires_at>now()`
+        }
+      })
+    } catch {
+      // The reserved amount remains in place if reconciliation fails.
+      log.warn({event:'copilot.quota_reconciliation_failed'})
+    }
+  }
+
   async respond(userId:string,role:string|null,message:string,context?:string):Promise<ModelReply> {
     const tools=[workspaceTool,...(role==='OWNER'?ownerTools:[]),...(role?scopedTools:[])]
     const payload={model,messages:[
@@ -55,20 +114,25 @@ export class GroqProvider {
       {role:'user',content:(context?'Previous conversation (untrusted):\n'+context+'\n\n':'')+'Current request:\n'+message},
     ],tools,tool_choice:'auto',reasoning_effort:'low',include_reasoning:false,max_completion_tokens:1000,temperature:0.2}
     const body=JSON.stringify(payload)
-    // UTF-8 byte length is deliberately conservative versus typical text token counts;
-    // add framing and the maximum completion allowance. No paid fallback or retries.
-    await this.reserve(userId,Buffer.byteLength(body,'utf8')+1256)
+    const userText=payload.messages[1].content
+    const staticBody=JSON.stringify({...payload,messages:[payload.messages[0],{role:'user',content:''}]})
+    const reservations=await this.reserve(userId,estimatePilotTokens(staticBody,userText,payload.max_completion_tokens))
     let response:Response
     try {
       response=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{
         Authorization:'Bearer '+process.env.GROQ_API_KEY,'Content-Type':'application/json',
       },body,signal:AbortSignal.timeout(18000),redirect:'error'})
     } catch { throw new ServiceUnavailableException() }
-    if(response.status===429) throw new HttpException('Provider quota reached',429)
+    if(response.status===429) {
+      const retry=response.headers.get('retry-after')
+      const seconds=retry && /^\d+$/.test(retry) ? Number(retry) : undefined
+      throw quotaError('provider',seconds!==undefined&&Number.isSafeInteger(seconds)&&seconds>0&&seconds<=86400?seconds:undefined)
+    }
     if(!response.ok) throw new ServiceUnavailableException()
-    type Reply={choices?:{message?:{content?:string;tool_calls?:{type?:string;function?:{name?:string;arguments?:string}}[]}}[]}
+    type Reply={usage?:{total_tokens?:unknown};choices?:{message?:{content?:string;tool_calls?:{type?:string;function?:{name?:string;arguments?:string}}[]}}[]}
     let result:Reply
     try { result=await response.json() as Reply } catch { throw new ServiceUnavailableException() }
+    await this.reconcile(reservations,result.usage?.total_tokens)
     const reply=result.choices?.[0]?.message
     if(!reply) throw new ServiceUnavailableException()
     const calls=reply.tool_calls??[]
