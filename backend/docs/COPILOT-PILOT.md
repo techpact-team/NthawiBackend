@@ -1,0 +1,17 @@
+# Nthawi Copilot — disabled-by-default pilot
+
+Enable only in a controlled pilot using fictional employee data until provider privacy terms, retention and notices are reviewed. No provider API keys in the browser or repository. Set server-only variables:
+
+```env
+AI_ENABLED=true
+AI_PILOT_USER_IDS=<comma-separated existing Nthawi user UUIDs>
+GROQ_API_KEY=<secret from Groq console>
+```
+
+Use the protected server environment file, not workflow logs. This first implementation uses Groq GPT-OSS 20B only, with an isolated provider class; no automatic paid fallback. It reserves shared database-backed request/token allowances before each request (8/min, 90/day, 6000 estimated tokens/min, 160000/day, 20 requests/user/day). Reservations are conservative, not exact provider usage; provider limits may differ and other consumers of the key are outside local accounting. Keep the account on the free plan. No automatic retry.
+
+Capabilities: help and clarification; workspace creation (optionally up to 5 employees); bulk employee registration with invitation queueing; resend invitation; uniform schedules; manual-confirmed workplaces; scoped employee search; scoped attendance shift totals. Workplace geofence and assignment rules remain in normal services. The preview is server-generated, encrypted and bound to the authenticated session, expires after 5 minutes and requires a distinct confirmation. A database one-use marker commits atomically with domain changes. Email delivery is queued, not reported as delivered. An ambiguous confirmation response requires checking the normal application; do not repeat the action automatically.
+
+This initial pilot uses short browser-held conversation context, no durable chat history, no provider-side remote tools, no attendance mutations, no assignment tool, no role escalation and no report export. Read-only query results and credentials are not sent back to Groq. Ordinary chat input can contain personal information; restrict pilot to synthetic data. Further actions and durable conversation storage require separate privacy and security review.
+
+Endpoints: GET /api/v1/copilot/status, POST /api/v1/copilot/message, POST /api/v1/copilot/confirm, POST /api/v1/copilot/cancel. Existing cookie authentication and write-origin/header rules apply. Normal application operation is unchanged when disabled. To disable, set AI_ENABLED=false and restart the API using approved deployment procedure.
