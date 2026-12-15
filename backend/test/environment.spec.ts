@@ -26,3 +26,10 @@ it('suspends the plan employee limit for the free pilot unless enforcement is ex
 })
 it.each(['TRUE', 'yes', '1', 'off'])('rejects the ambiguous employee limit setting %p at startup', value =>
   expect(() => environment({ ...valid, EMPLOYEE_LIMIT_ENFORCED: value })).toThrow('EMPLOYEE_LIMIT_ENFORCED must be true or false.'))
+
+it('accepts explicit all-user Copilot pilot while requiring a provider key and rejecting mixed wildcards',()=>{
+  expect(()=>environment({...valid,AI_ENABLED:'true',AI_PILOT_USER_IDS:'*',GROQ_API_KEY:'test-only'})).not.toThrow()
+  expect(()=>environment({...valid,AI_ENABLED:'true',AI_PILOT_USER_IDS:'*'})).toThrow()
+  expect(()=>environment({...valid,AI_ENABLED:'true',AI_PILOT_USER_IDS:'*,00000000-0000-4000-8000-000000000001',GROQ_API_KEY:'test-only'})).toThrow()
+  expect(()=>environment({...valid,AI_ENABLED:'true',AI_PILOT_USER_IDS:'',GROQ_API_KEY:'test-only'})).toThrow()
+})

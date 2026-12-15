@@ -20,7 +20,7 @@ it('executes confirmed workspace and invitation actions once, isolates tenants a
       fullName,email:randomUUID()+'@copilot.test',passwordHash,status:'ACTIVE',emailVerifiedAt:new Date()
     }})))
     process.env.AI_ENABLED='true'
-    process.env.AI_PILOT_USER_IDS=owner.id+','+other.id
+    process.env.AI_PILOT_USER_IDS=owner.id
     process.env.GROQ_API_KEY='test-only-no-network'
     const headers={Origin:process.env.APP_ORIGIN!,'X-Nthawi-Request':'1'}
     const login=async(email:string)=>{
@@ -28,6 +28,13 @@ it('executes confirmed workspace and invitation actions once, isolates tenants a
       return {...headers,Cookie:result.headers['set-cookie'][0].split(';')[0]}
     }
     const authenticated=await login(owner.email),foreign=await login(other.email)
+    await api.get('/api/v1/copilot/status').set(authenticated).expect(200,{enabled:true})
+    await api.get('/api/v1/copilot/status').set(foreign).expect(200,{enabled:false})
+    await api.post('/api/v1/copilot/message').set(foreign).send({message:'Hello'}).expect(403)
+    process.env.AI_PILOT_USER_IDS='*'
+    await api.get('/api/v1/copilot/status').expect(401)
+    await api.get('/api/v1/copilot/status').set(authenticated).expect(200,{enabled:true})
+    await api.get('/api/v1/copilot/status').set(foreign).expect(200,{enabled:true})
     const provider=jest.spyOn(app.get(GroqProvider),'respond')
     const email=randomUUID()+'@copilot.test'
     provider.mockResolvedValue({text:'',call:{name:'create_workspace',args:{name:'Copilot integration workspace',employees:[{fullName:'Synthetic worker',email,position:'Tester'}]}}})
