@@ -4,6 +4,8 @@ import { plainToInstance } from 'class-transformer'
 import { validateSync } from 'class-validator'
 import { open, seal } from '../../common/secrets'
 import type { Identity } from '../auth/auth.service'
+import { pilotConfig } from '../../config/copilot'
+export { pilotConfig } from '../../config/copilot'
 import { EmployeeInput, CreateWorkplaceInput } from '../workforce/workforce.dto'
 import { ScheduleInput } from '../schedules/schedules.module'
 
@@ -12,18 +14,9 @@ export const confirmationLifetime = 5 * 60_000
 const purpose = 'nthawi-copilot-plan-v1'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export function pilotConfig(env: NodeJS.ProcessEnv = process.env) {
-  const enabled = env.AI_ENABLED === 'true'
-  if (env.AI_ENABLED && !['true','false'].includes(env.AI_ENABLED)) throw new Error('AI_ENABLED must be true or false.')
-  const users = (env.AI_PILOT_USER_IDS ?? '').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)
-  if (enabled && (!env.GROQ_API_KEY?.trim() || !users.length || users.some(s=>!uuid.test(s)))) {
-    throw new Error('AI requires a Groq key and an explicit pilot user UUID allowlist.')
-  }
-  return { enabled, users }
-}
 export function allowed(actor: Identity) {
   const config = pilotConfig()
-  return config.enabled && config.users.includes(actor.userId.toLowerCase())
+  return config.enabled && !actor.platformAdmin && (config.allUsers || config.users.includes(actor.userId.toLowerCase()))
 }
 export function requirePilot(actor: Identity) {
   if (!pilotConfig().enabled) throw new ServiceUnavailableException()

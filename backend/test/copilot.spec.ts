@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
-import { describe as actionDescription, makePlan, parseAction, pilotConfig, readPlan } from '../src/modules/copilot/copilot-policy'
+import { allowed, describe as actionDescription, makePlan, parseAction, pilotConfig, readPlan } from '../src/modules/copilot/copilot-policy'
 const actor={userId:'00000000-0000-4000-8000-000000000001',sessionId:'session-a',platformAdmin:false}
 describe('Copilot pilot policy',()=>{
   const oldKey=process.env.CREDENTIAL_KEY
@@ -9,6 +9,29 @@ describe('Copilot pilot policy',()=>{
     expect(pilotConfig({}).enabled).toBe(false)
     expect(()=>pilotConfig({AI_ENABLED:'true'})).toThrow()
     expect(pilotConfig({AI_ENABLED:'true',GROQ_API_KEY:'test-only',AI_PILOT_USER_IDS:actor.userId}).users).toEqual([actor.userId])
+  })
+  it('opens access only for an explicit standalone wildcard, never by default',()=>{
+    expect(pilotConfig({AI_ENABLED:'true',GROQ_API_KEY:'test-only',AI_PILOT_USER_IDS:'*'})).toMatchObject({enabled:true,allUsers:true,users:[]})
+    expect(()=>pilotConfig({AI_ENABLED:'true',AI_PILOT_USER_IDS:'*'})).toThrow()
+    expect(()=>pilotConfig({AI_ENABLED:'true',GROQ_API_KEY:'test-only',AI_PILOT_USER_IDS:'*,'+actor.userId})).toThrow()
+    expect(pilotConfig({AI_ENABLED:'false',AI_PILOT_USER_IDS:'*'}).enabled).toBe(false)
+    const keys=['AI_ENABLED','AI_PILOT_USER_IDS','GROQ_API_KEY'] as const
+    const previous=keys.map(k=>process.env[k])
+    try {
+      process.env.AI_ENABLED='true'
+      process.env.GROQ_API_KEY='test-only'
+      process.env.AI_PILOT_USER_IDS='*'
+      expect(allowed(actor)).toBe(true)
+      expect(allowed({...actor,userId:'00000000-0000-4000-8000-000000000002'})).toBe(true)
+      expect(allowed({...actor,platformAdmin:true})).toBe(false)
+      process.env.AI_PILOT_USER_IDS=actor.userId
+      expect(allowed(actor)).toBe(true)
+      expect(allowed({...actor,userId:'00000000-0000-4000-8000-000000000002'})).toBe(false)
+      process.env.AI_ENABLED='false'
+      expect(allowed(actor)).toBe(false)
+    } finally {
+      keys.forEach((k,i)=>{ if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i] })
+    }
   })
   it('validates employee registration, normalises email, allocates a request id and previews invitations',()=>{
     const action=parseAction('create_employees',{employees:[{fullName:'Pilot Employee',email:'TEST@example.com',position:'Tester'}]})

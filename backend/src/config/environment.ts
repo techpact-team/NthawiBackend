@@ -1,3 +1,5 @@
+import { pilotConfig } from './copilot'
+
 export function environment(env: NodeJS.ProcessEnv = process.env) {
   const production = env.NODE_ENV === 'production'
   let origin: URL
@@ -23,8 +25,7 @@ export function environment(env: NodeJS.ProcessEnv = process.env) {
     if (adminOrigin === origin.origin || admin.origin !== adminOrigin || !['https:', 'http:'].includes(admin.protocol) ||
         (production && admin.protocol !== 'https:')) throw Error('ADMIN_ORIGIN must be a distinct trusted origin.')
   }
-  if (env.AI_ENABLED && !['true','false'].includes(env.AI_ENABLED)) throw new Error('AI_ENABLED must be true or false.')
-  if (env.AI_ENABLED === 'true' && (!env.GROQ_API_KEY?.trim() || !env.AI_PILOT_USER_IDS?.trim() || env.AI_PILOT_USER_IDS.split(',').map(s=>s.trim()).some(s=>! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s)))) throw new Error('AI requires a Groq key and a pilot user UUID allowlist.')
+  pilotConfig(env)
   return { origin: origin.origin, adminOrigin, port, production, employeeLimitEnforced: employeeLimitEnforced(env) }
 }
 

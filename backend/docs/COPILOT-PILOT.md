@@ -4,7 +4,7 @@ Enable only in a controlled pilot using fictional employee data until provider p
 
 ```env
 AI_ENABLED=true
-AI_PILOT_USER_IDS=<comma-separated existing Nthawi user UUIDs>
+AI_PILOT_USER_IDS=<comma-separated existing Nthawi user UUIDs, or *>
 GROQ_API_KEY=<secret from Groq console>
 ```
 
@@ -15,3 +15,7 @@ Capabilities: help and clarification; workspace creation (optionally up to 5 emp
 This initial pilot uses short browser-held conversation context, no durable chat history, no provider-side remote tools, no attendance mutations, no assignment tool, no role escalation and no report export. Read-only query results and credentials are not sent back to Groq. Ordinary chat input can contain personal information; restrict pilot to synthetic data. Further actions and durable conversation storage require separate privacy and security review.
 
 Endpoints: GET /api/v1/copilot/status, POST /api/v1/copilot/message, POST /api/v1/copilot/confirm, POST /api/v1/copilot/cancel. Existing cookie authentication and write-origin/header rules apply. Normal application operation is unchanged when disabled. To disable, set AI_ENABLED=false and restart the API using approved deployment procedure.
+
+## Open authenticated pilot
+
+Set `AI_PILOT_USER_IDS=*` to explicitly allow all signed-in ordinary Nthawi users, including new accounts, without individual UUID enrollment. The wildcard must be the entire value, not combined with UUIDs. Anonymous requests and platform-administrator sessions remain excluded. The same workspace membership checks, role restrictions, one-time confirmation tokens, and shared provider budgets apply. This is a temporary access mode, not unlimited AI usage. Before broad rollout of real workforce data, review Groq data handling and inform users; keep testing synthetic-only in the interim. To return to a restricted pilot, restore a comma-separated UUID list and recreate the API; `AI_ENABLED=false` is the emergency off switch. Existing installations already pass AI_PILOT_USER_IDS through Compose and require no new environment key. Never use the wildcard on an earlier backend that does not support it; startup validation will reject it.
