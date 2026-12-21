@@ -47,11 +47,21 @@ describe('verified identity and session lifecycle', () => {
     const cookie = login.headers['set-cookie'][0].split(';')[0]
     const current = await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(200)
     expectOpenApiResponse('AuthController_me', 200, current.body)
+    const db = app.get(Database)
+    const where = { tokenHash: digest(cookie.slice('ws_session='.length)) }
+    const started = new Date(Date.now() - 13 * 3600_000)
+    await db.session.update({ where, data: { createdAt: started, expiresAt: new Date(Date.now() + 600_000) } })
+    const renewed = await post('renew').set('Cookie', cookie).expect(204)
+    expect(renewed.headers['set-cookie'][0]).toContain('HttpOnly')
+    const renewedSession = await db.session.findUniqueOrThrow({ where })
+    expect(renewedSession.expiresAt.getTime()).toBe(started.getTime() + 24 * 3600_000)
+    expect(renewedSession.createdAt).toEqual(started)
     await post('forgot-password').send({ email }).expect(202)
     const reset = { token: await mailToken('Reset your nthawi password'), password: randomUUID() }
     const resetResponses = await Promise.all([post('reset-password').send(reset), post('reset-password').send(reset)])
     expect(resetResponses.map(response => response.status).sort()).toEqual([204, 400])
     await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', cookie).expect(401)
+    await post('renew').set('Cookie', cookie).expect(401)
     const second = await post('login').send({ email, password: reset.password }).expect(200)
     const rotated = second.headers['set-cookie'][0].split(';')[0]
     await request(app.getHttpServer()).post('/api/v1/auth/logout')
@@ -66,6 +76,7 @@ describe('verified identity and session lifecycle', () => {
     await app.get(Database).session.update({ where: { tokenHash: digest(expired.slice('ws_session='.length)) },
       data: { expiresAt: new Date(Date.now() - 1000) } })
     await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', expired).expect(401)
+    await post('renew').set('Cookie', expired).expect(401)
     const active = await loginAgain()
     await post('deactivate').set('Cookie', active).send({ password: reset.password }).expect(204)
     await request(app.getHttpServer()).get('/api/v1/auth/me').set('Cookie', active).expect(401)

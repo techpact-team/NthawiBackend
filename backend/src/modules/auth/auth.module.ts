@@ -1,10 +1,10 @@
-import { Body, Controller, Get, Global, HttpCode, Ip, Module, Patch, Post, Res, UnauthorizedException, UseGuards } from '@nestjs/common'
+import { Body, Controller, Get, Global, HttpCode, Ip, Module, Patch, Post, Req, Res, UnauthorizedException, UseGuards } from '@nestjs/common'
 import { PassportModule } from '@nestjs/passport'
-import type { Response } from 'express'
+import type { Request, Response } from 'express'
 import { IsOptional, IsString, Length, MaxLength } from 'class-validator'
 import { AuthService, type Identity, safeUser } from './auth.service'
 import { Database } from '../../database/database.module'
-import { Actor, AdminOriginGuard, AdminSessionGuard, CookieStrategy, SessionGuard } from './session.guard'
+import { Actor, AdminOriginGuard, AdminSessionGuard, CookieStrategy, ordinaryCookie, SessionGuard } from './session.guard'
 import { AdminActivateInput, AdminEnrolInput, AdminInviteTokenInput, AdminLoginInput, AdminResetPasswordInput, ConsumeToken, EmailInput, LoginInput, RegisterInput } from './dto'
 import { AuthMail } from './mail'
 import { PlatformAdminService } from './platform-admin.service'
@@ -49,6 +49,14 @@ class AuthController {
   me(@Actor() actor: Identity) { return this.auth.describe(actor) }
   @Patch('me') @UseGuards(SessionGuard) @ApiCookieSession() @ApiWriteRequestHeader() @ApiContractResponse(200, SafeUserResponse, 'Updated safe user profile.')
   profile(@Actor() actor: Identity, @Body() body: ProfileInput) { return this.db.user.update({ where: { id: actor.userId }, data: body, select: safeUser }) }
+  @Post('renew') @UseGuards(SessionGuard) @HttpCode(204) @ApiCookieSession() @ApiWriteRequestHeader()
+  @ApiContractNoContent(204, 'Extend an active ordinary session for up to 12 hours, capped at 24 hours from login.')
+  async renew(@Actor() actor: Identity, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const raw = ordinaryCookie(req)
+    if (!raw) throw new UnauthorizedException()
+    const expires = await this.auth.renew(actor)
+    if (expires) res.cookie('ws_session', raw, { ...sessionCookieOptions(process.env.NODE_ENV === 'production'), expires })
+  }
   @Post('logout') @UseGuards(SessionGuard) @HttpCode(204) @ApiCookieSession() @ApiWriteRequestHeader() @ApiContractNoContent(204, 'Revokes the current session and clears ws_session.')
   async logout(@Actor() actor: Identity, @Res({ passthrough: true }) res: Response) {
     await this.auth.logout(actor)

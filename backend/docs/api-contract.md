@@ -6,7 +6,11 @@ This document describes the running NestJS API. The machine-readable source is [
 
 Use a same-origin frontend proxy for `/api/v1`, or connect directly from an origin configured as `APP_ORIGIN`. The API allows credentialed CORS only from that exact origin. The browser must send `credentials: 'include'` on requests.
 
-Successful `POST /api/v1/auth/login` sets an opaque `ws_session` cookie. The cookie is `HttpOnly`, scoped to `/api/v1`, expires after 12 hours, uses `SameSite=Strict`, and is `Secure` in production. Do not read or persist its value in frontend code. Send the cookie automatically with `credentials: 'include'`.
+Successful `POST /api/v1/auth/login` sets an opaque `ws_session` cookie. The cookie is `HttpOnly`, scoped to `/api/v1`, initially expires after 12 hours, uses `SameSite=Strict`, and is `Secure` in production. Do not read or persist its value in frontend code. Send the cookie automatically with `credentials: 'include'`.
+
+Ordinary sessions can renew on foreground user activity. The new expiry is the earlier of 12 hours from renewal or 24 hours from sign-in. Renewal retains the original authentication time for recent-login checks. Expired or revoked sessions require a new login. Platform sessions keep their separate 12-hour expiry and TOTP requirement.
+
+Remove the activation, invitation or password reset token from the address bar once read and keep it in page memory only. After offline sign-out, block local session restoration and complete server logout on reconnection or before another login.
 
 Every `POST`, `PUT`, `PATCH`, and `DELETE` request must include `X-Nthawi-Request: 1`. The server still accepts `X-WorkSure-Request: 1` as a legacy alias. A write also needs the browser `Origin` to match `APP_ORIGIN`; a failed origin/header check returns HTTP 403. JSON request bodies are limited to 32 KB. Responses include `X-Request-Id` and `Cache-Control: no-store`.
 
@@ -20,6 +24,8 @@ Protected operations require a current `ws_session`. Organisation routes accept 
 - **Platform administrator:** platform routes require an active administrator account and a session created with a valid six-digit TOTP `otp` at login. OTP counters cannot be replayed. The database limits the administrator to its live organisation directory; platform role names sent by a client do not grant access.
 
 All roles above are enforced by the API. A 403 can mean insufficient role, missing active tenant membership, out-of-scope workplace, failed origin/header validation, or missing platform administrator access.
+
+Correction history displays actor names. Correction notifications carry a scoped request link so that reviewers can open the relevant comparison. A link grants no extra access.
 
 ## Requests and date rules
 
@@ -45,6 +51,7 @@ All routes below are relative to `/api/v1`. Except for public routes noted below
 | `POST /auth/login` | Public | `200` user, platform flag and memberships; sets `ws_session` |
 | `GET /auth/me` | Session | `200` current user and memberships |
 | `PATCH /auth/me` | Session | `200` safe user profile |
+| `POST /auth/renew` | Ordinary session | `204` with updated cookie if extended |
 | `POST /auth/logout` | Session | `204`; revokes this session and clears the cookie |
 | `POST /auth/deactivate` | Session | `204`; verifies password, deactivates the account and revokes sessions |
 | `POST /auth/forgot-password` | Public | `202`, with no account-existence disclosure |
@@ -80,6 +87,8 @@ Onboarding steps are `organisation`, `workplace`, `hours`, `employees`, `qr`, an
 | `POST /organisations/{org}/workplaces` | Owner | `201` workplace with newly issued QR/PIN credentials |
 | `GET /organisations/{org}/workplaces/{id}` | Member, workplace scoped | `200` workplace detail |
 | `PUT /organisations/{org}/workplaces/{id}` | Owner | `200` updated workplace |
+| `DELETE /organisations/{org}/workplaces/{id}` | Owner | `204` removes the site from active use, ends assignments, and preserves history. An open clock-in blocks deletion with `409 WORKPLACE_IN_USE` |
+| `POST /organisations/{org}/workplaces/{id}/reveal-pin` | Owner | `200` returns `pin` and `updatedAt` after password confirmation. Rate limited and audited |
 | `POST /organisations/{org}/workplaces/{id}/credentials/{kind}` | Owner | `201` updated workplace and rotated credentials; `{kind}` is `qr`, `pin`, or `both` |
 | `GET /organisations/{org}/employees` | Member, employee/workplace scoped | `200` employee array |
 | `POST /organisations/{org}/employees` | Owner | `201` created employee |
@@ -95,6 +104,8 @@ Onboarding steps are `organisation`, `workplace`, `hours`, `employees`, `qr`, an
 | `DELETE /organisations/{org}/schedules/{id}` | Owner | `200`, empty response; archives schedule only when it has no current/future assignment |
 
 Only owners receive QR tokens in ordinary workplace reads. The five-digit PIN is returned when credentials are issued or rotated and omitted from ordinary reads. Treat both values as credentials; never log them or place them in analytics. Employees and supervisors cannot retrieve workplace credentials.
+
+Workplace QR codes and PINs have no time limit. Signing out or changing the schedule leaves them intact. Explicit rotation replaces the selected credential. Deleting the workplace or deactivating its last active owner revokes both. Keep the server encryption key stable across deployments. Newly issued PINs retain a verification hash and an encrypted copy for owner recovery. Legacy hash-only PINs still work, but reveal returns `pin: null`. Rotate only the PIN if it is forgotten.
 
 **Location confirmation.** `POST /organisations/{org}/workplaces` and `PUT /organisations/{org}/workplaces/{id}` are the owner confirmation operations. `locationSource` is now required on creation and when changing coordinates, `radiusMeters` (integer 1–1000) or `maxAccuracyMetres` (integer 1–500). The two limits default to 50 on creation; omitted limits on update retain their saved values. Coordinates must be finite JSON numbers in degrees (latitude −90…90, longitude −180…180). `(0, 0)` is reserved as an unset workplace and cannot be confirmed; either axis alone may be zero.
 

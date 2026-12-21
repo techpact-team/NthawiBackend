@@ -4,11 +4,15 @@ import { Strategy } from 'passport-custom'
 import { Request } from 'express'
 import { AuthService, Identity } from './auth.service'
 
+export function ordinaryCookie(req: Request) {
+  return /(?:^|;\s*)ws_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1]
+}
+
 @Injectable()
 export class CookieStrategy extends PassportStrategy(Strategy, 'opaque-session') {
   constructor(private auth: AuthService) { super() }
   validate(req: Request) {
-    const raw = /(?:^|;\s*)ws_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(req.headers.cookie ?? '')?.[1]
+    const raw = ordinaryCookie(req)
     return raw ? this.auth.authenticate(raw) : false
   }
 }

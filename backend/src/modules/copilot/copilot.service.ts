@@ -9,7 +9,7 @@ import { Schedules } from '../schedules/schedules.module'
 import { Register } from '../attendance/attendance.module'
 import { summary } from '../reports/reports.module'
 import { CopilotMessageInput, CopilotReply } from './copilot.dto'
-import { Action, Plan, describe, makePlan, parseAction, readPlan, requirePilot } from './copilot-policy'
+import { Action, Plan, describe, productAnswer, makePlan, parseAction, readPlan, requirePilot } from './copilot-policy'
 import { GroqProvider } from './groq.provider'
 
 @Injectable()
@@ -34,6 +34,8 @@ export class Copilot {
   async message(actor:Identity,input:CopilotMessageInput):Promise<CopilotReply> {
     requirePilot(actor)
     const scope=await this.resolveScope(actor,input.organisation)
+    const answer = productAnswer(input.message)
+    if (answer) return { text: answer }
     const reply=await this.provider.respond(actor.userId,scope?.role??null,input.message,input.context)
     if(!reply.call) return {text:reply.text}
     const {name,args}=reply.call

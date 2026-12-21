@@ -270,4 +270,46 @@ describe('workforce', () => {
     await run((tx,c)=>staff.setActive(tx,c,e.id,false))
     expect(await tenants.list(person.id)).toMatchObject([{organisationId:b.id}])
   },30000)
+
+  it('keeps credentials across edits, isolates owners, and retires deleted sites and abandoned credentials', async () => {
+    const password = randomUUID()
+    const db = app.get(Database), tenants = app.get(Tenants), server = app.getHttpServer()
+    const owner = await db.user.create({ data: { fullName: 'Owner', status: 'ACTIVE', email: randomUUID()+'@test.invalid', passwordHash: await hashPassword(password) } })
+    const org = await tenants.create(owner.id, 'Sites')
+    const root = '/api/v1/organisations/'+org.id+'/workplaces'
+    const headers = { Origin: process.env.APP_ORIGIN!, 'X-Nthawi-Request': '1' }
+    const login = await request(server).post('/api/v1/auth/login').set(headers).send({ email: owner.email, password }).expect(200)
+    const auth = { ...headers, Cookie: login.headers['set-cookie'][0].split(';')[0] }
+    const fields = { name: 'Market', address: 'Road', latitude: -13, longitude: 33, locationSource: 'MANUAL_MAP' }
+    const created = (await request(server).post(root).set(auth).send(fields).expect(201)).body
+    const path = root+'/'+created.id
+    const pin = created.credentials.pin
+    const run = <T>(work: (tx:Tx,c:Workspace)=>Promise<T>) => tenants.run(owner.id,org.id,work)
+    const sites = app.get(Workplaces)
+    await expect(run((tx,c)=>sites.remove(tx,{...c,role:'SUPERVISOR'},created.id))).rejects.toMatchObject({status:403})
+    await expect(run((tx,c)=>sites.revealPin(tx,{...c,role:'EMPLOYEE'},created.id,password))).rejects.toMatchObject({status:403})
+    await request(server).put(path).set(auth).send({...fields,name:'Renamed'}).expect(200)
+    const read = (await request(server).get(path).set(auth).expect(200)).body
+    expect(read.credentials.qrToken).toBe(created.credentials.qrToken)
+    expect(read.credentials.pin).toBeUndefined()
+    await request(server).post(path+'/reveal-pin').set(auth).send({password:'wrong'}).expect(403)
+    const reveal = () => request(server).post(path+'/reveal-pin').set(auth).send({password})
+    expect((await reveal().expect(200)).body.pin).toBe(pin)
+    await request(server).post(path+'/credentials/qr').set(auth).expect(201)
+    expect((await reveal().expect(200)).body.pin).toBe(pin)
+    await run(tx=>tx.workplaceCredential.updateMany({where:{workplaceId:created.id},data:{pinCiphertext:null}}))
+    expect((await reveal().expect(200)).body.pin).toBeNull()
+    await request(server).delete(path).set(auth).expect(204)
+    await request(server).get(path).set(auth).expect(404)
+    await request(server).put(path).set(auth).send(fields).expect(404)
+    await reveal().expect(404)
+    await request(server).post(path+'/credentials/both').set(auth).expect(404)
+    expect((await request(server).get(root).set(auth)).body).toEqual([])
+    await request(server).post(root).set(auth).send(fields).expect(201)
+    await request(server).post('/api/v1/auth/deactivate').set(auth).send({password}).expect(204)
+    await db.$transaction(async tx=>{
+      await tx.$queryRaw`SELECT set_config('app.organisation_id',${org.id},true)`
+      expect(await tx.workplaceCredential.count({where:{organisationId:org.id,status:'ACTIVE'}})).toBe(0)
+    })
+  },30000)
 })

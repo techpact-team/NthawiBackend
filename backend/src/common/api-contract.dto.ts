@@ -378,7 +378,7 @@ export class AttendanceContextResponse {
 export class CorrectionHistoryItemResponse {
   @ApiProperty() action!: string
   @ApiProperty({ format: 'date-time' }) at!: Date
-  @ApiProperty({ type: 'string', format: 'uuid' }) actorName!: string
+  @ApiProperty({ description: 'Display name of the person who submitted or reviewed the request.' }) actorName!: string
   @ApiPropertyOptional({ type: 'string', nullable: true }) note?: string | null
 }
 
@@ -543,6 +543,7 @@ export class NotificationResponse {
   @ApiProperty({ format: 'uuid' }) organisationId!: string
   @ApiProperty({ format: 'uuid' }) membershipId!: string
   @ApiProperty({ type: 'string', format: 'uuid', nullable: true }) workplaceId!: string | null
+  @ApiPropertyOptional({ format: 'uuid' }) correctionId?: string
   @ApiProperty({ format: 'uuid' }) outboxId!: string
   @ApiProperty() kind!: string
   @ApiProperty() title!: string

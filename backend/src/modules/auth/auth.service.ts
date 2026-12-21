@@ -7,7 +7,7 @@ import { digest, open, token } from '../../common/secrets'
 import { AdminResetPasswordInput, ConsumeToken, LoginInput, RegisterInput } from './dto'
 import { AuthMail, escapeHtml } from './mail'
 import { Tenants } from '../../database/tenant'
-import { sessionLifetimeMs } from './session-cookie'
+import { renewalExpiry, sessionLifetimeMs } from './session-cookie'
 import { ApiError } from '../../common/api-error'
 
 export const hashPassword = (value: string) => argon.hash(value, { type: argon.argon2id, memoryCost: 19456, timeCost: 3, parallelism: 1 })
@@ -227,6 +227,23 @@ export class AuthService {
     return { sessionId: session.id, userId: session.userId, platformAdmin: audience === 'platform' }
   }
 
+  async renew(actor: Identity) {
+    const session = await this.db.session.findUniqueOrThrow({
+      where: { id: actor.sessionId }, select: { createdAt: true, expiresAt: true },
+    })
+    const now = Date.now()
+    if (session.expiresAt.getTime() <= now) throw new ApiError('SESSION_EXPIRED')
+    const expiresAt = renewalExpiry(session.createdAt, session.expiresAt, now)
+    if (!expiresAt) return null
+    // A concurrent logout, password reset or newer extension always wins.
+    const updated = await this.db.session.updateMany({
+      where: { id: actor.sessionId, userId: actor.userId, audience: 'ordinary', revokedAt: null,
+        user: { status: 'ACTIVE' }, expiresAt: { gt: new Date(now), lt: expiresAt } },
+      data: { expiresAt },
+    })
+    return updated.count ? expiresAt : null
+  }
+
   async describe(identity: Identity) {
     const user = await this.db.user.findUniqueOrThrow({ where: { id: identity.userId }, select: safeUser })
     return { user, platformAdmin: identity.platformAdmin, memberships: await this.tenants.list(identity.userId) }
@@ -260,6 +277,20 @@ export class AuthService {
         await tx.platformAuthAudit.create({
           data: { userId: user.id, actorUserId: user.id, targetUserId: user.id, action: 'admin_self_deactivated' },
         })
+      }
+      // Retire workplace credentials only when the last active owner leaves.
+      await tx.$queryRaw`SELECT set_config('app.user_id',${user.id},true),set_config('app.organisation_id','',true)`
+      const owned = await tx.membership.findMany({ where: { userId: user.id, role: 'OWNER', status: 'ACTIVE' },
+        select: { organisationId: true }, orderBy: { organisationId: 'asc' } })
+      for (const { organisationId } of owned) {
+        await tx.$queryRaw`SELECT set_config('app.organisation_id',${organisationId},true)`
+        await tx.$queryRaw`SELECT id FROM organisations WHERE id=${organisationId}::uuid FOR UPDATE`
+        const another = await tx.membership.findFirst({ where: { organisationId, role: 'OWNER', status: 'ACTIVE',
+          userId: { not: user.id }, user: { status: 'ACTIVE' } } })
+        if (!another) {
+          await tx.workplaceCredential.updateMany({ where: { organisationId, status: 'ACTIVE' },
+            data: { status: 'REVOKED', revokedAt: new Date(), pinCiphertext: null } })
+        }
       }
       await tx.user.update({ where: { id: user.id }, data: { status: 'INACTIVE' } })
       await tx.session.updateMany({ where: { userId: user.id }, data: { revokedAt: new Date() } })
