@@ -7,15 +7,24 @@ import { Employees } from './employees.service'
 import { Invitations } from './invitations.service'
 import { Workplaces } from './workplaces.service'
 import { AcceptInvite, CreateWorkplaceInput, EmployeeInput, InviteToken, StatusInput, WorkplaceInput } from './workforce.dto'
-import { ApiOperation } from '@nestjs/swagger'
+import { IsString, Length } from 'class-validator'
+import { ApiOperation, ApiProperty } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiCredentialKindPath, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
 import { ActivationLinkResponse, EmployeeResponse, InvitationPreviewResponse, InvitationStatusResponse, WorkplaceResponse } from '../../common/api-contract.dto'
+
+class RevealPinInput {
+  @ApiProperty({ format: 'password', writeOnly: true }) @IsString() @Length(1, 128) password!: string
+}
+class RevealPinResponse {
+  @ApiProperty({ type: 'string', nullable: true, description: 'Null for legacy hash-only PINs.' }) pin!: string | null
+  @ApiProperty({ format: 'date-time' }) updatedAt!: Date
+}
 
 @Controller('organisations/:org/workplaces')
 @UseGuards(SessionGuard)
 @ApiCookieSession()
 class WorkplaceController {
-  constructor(private tenants:Tenants,private sites:Workplaces) {}
+  constructor(private tenants:Tenants,private sites:Workplaces,private limits:RateLimit) {}
   @Get() @ApiOrganisationPath() @ApiOperation({ summary: 'List workplaces visible within the active organisation membership.' }) @ApiContractResponse(200, [WorkplaceResponse], 'Workplaces scoped by organisation and role.')
   list(@Actor() a:Identity,@Param('org') org:string) { return this.tenants.run(a.userId,org,(tx,c)=>this.sites.list(tx,c)) }
   @Get(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiOperation({ summary: 'Read one visible workplace.' }) @ApiContractResponse(200, WorkplaceResponse, 'Workplace details and owner-visible credentials.')
@@ -31,6 +40,17 @@ class WorkplaceController {
   @Put(':id') @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Replace workplace settings (owner only).' }) @ApiContractResponse(200, WorkplaceResponse, 'Updated workplace.')
   update(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:WorkplaceInput) {
     return this.tenants.run(a.userId,org,(tx,c)=>this.sites.save(tx,c,input,id))
+  }
+  @Delete(':id') @HttpCode(204) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader()
+  @ApiContractNoContent(204, 'Remove a workplace and revoke its credentials while preserving recorded attendance. Owner only.')
+  remove(@Actor() a: Identity, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.tenants.run(a.userId, org, (tx, c) => this.sites.remove(tx, c, id), { lockOrganisation: true })
+  }
+  @Post(':id/reveal-pin') @HttpCode(200) @ApiOrganisationPath() @ApiUuidPath() @ApiWriteRequestHeader()
+  @ApiContractResponse(200, RevealPinResponse, 'Confirm the owner password to view the saved PIN.', { rateLimited: true })
+  async reveal(@Actor() a: Identity, @Param('org') org: string, @Param('id', ParseUUIDPipe) id: string, @Body() input: RevealPinInput) {
+    await this.limits.check('reveal-pin', a.userId, 10)
+    return this.tenants.run(a.userId, org, (tx, c) => this.sites.revealPin(tx, c, id, input.password))
   }
   @Post(':id/credentials/:kind') @ApiOrganisationPath() @ApiUuidPath() @ApiCredentialKindPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Rotate the workplace QR token, PIN, or both (owner only).' }) @ApiContractResponse(201, WorkplaceResponse, 'Updated workplace and newly issued credentials. Store the returned values securely.')
   rotate(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Param('kind') kind:string) {

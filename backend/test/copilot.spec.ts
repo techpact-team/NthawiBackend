@@ -1,5 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common'
-import { allowed, describe as actionDescription, makePlan, parseAction, pilotConfig, readPlan } from '../src/modules/copilot/copilot-policy'
+import { productAnswer, allowed, describe as actionDescription, makePlan, parseAction, pilotConfig, readPlan } from '../src/modules/copilot/copilot-policy'
 const actor={userId:'00000000-0000-4000-8000-000000000001',sessionId:'session-a',platformAdmin:false}
 describe('Copilot pilot policy',()=>{
   const oldKey=process.env.CREDENTIAL_KEY
@@ -55,4 +55,11 @@ describe('Copilot pilot policy',()=>{
     expect(()=>readPlan(actor,'invalid',1001)).toThrow(BadRequestException)
     expect(()=>readPlan(actor,token,plan.expires)).toThrow(BadRequestException)
   })
+})
+
+it('answers product questions from maintained Nthawi facts without intercepting actions', () => {
+  expect(productAnswer('What is Nthawi?')).toContain('attendance app')
+  expect(productAnswer('Tell me about the Nthawi project.')).toContain('Malawian workplaces')
+  expect(productAnswer('Does my workplace PIN expire?')).toContain('no automatic expiry')
+  expect(productAnswer('Create a workplace in Nthawi')).toBeUndefined()
 })

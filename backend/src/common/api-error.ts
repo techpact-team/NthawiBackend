@@ -33,6 +33,7 @@ const errors = {
   LAST_ADMIN_PROTECTED: [409, 'The last operational platform administrator cannot be suspended or revoked.'],
   RATE_LIMITED: [429, 'Too many attempts. Try again later.'],
   EMPLOYEE_LIMIT_REACHED: [409, 'Your employee allowance has been reached. Review your subscription before adding more employees.'],
+  WORKPLACE_IN_USE: [409, 'Close open attendance sessions before deleting this workplace.'],
   WORKPLACE_LIMIT_REACHED: [409, 'Your workplace allowance has been reached. Review your subscription before adding a workplace.'],
   EMPLOYEE_EMAIL_EXISTS: [409, 'An employee with this email already exists in this organisation. Open their record or resend their invitation.'],
   EMPLOYEE_ID_CONFLICT: [409, 'This employee identifier is already reserved. Use automatic numbering or a different identifier.'],

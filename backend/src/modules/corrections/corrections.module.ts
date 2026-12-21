@@ -69,6 +69,12 @@ export class Corrections {
           select: { id: true, workDate: true, timezone: true },
         })
       : []
+    const actors = await tx.user.findMany({
+      where: { id: { in: [...new Set(rows.flatMap(r => r.reviewedBy ? [r.requestedBy, r.reviewedBy] : [r.requestedBy]))] },
+        memberships: { some: { organisationId: c.organisationId } } },
+      select: { id: true, fullName: true },
+    })
+    const names = new Map(actors.map(user => [user.id, user.fullName]))
     const byId = new Map(shifts.map(s => [s.id, s]))
     return rows.map(r => {
       const shift = byId.get(r.plannedShiftId)!
@@ -80,8 +86,8 @@ export class Corrections {
         proposedCheckIn: clock(r.proposedCheckInAt),
         proposedCheckOut: clock(r.proposedCheckOutAt),
         history: [
-          { action: 'submitted', at: r.createdAt, actorName: r.requestedBy },
-          ...(r.reviewedAt ? [{ action: r.status, at: r.reviewedAt, actorName: r.reviewedBy, note: r.reviewComment }] : []),
+          { action: 'submitted', at: r.createdAt, actorName: names.get(r.requestedBy) ?? 'Employee' },
+          ...(r.reviewedAt ? [{ action: r.status, at: r.reviewedAt, actorName: names.get(r.reviewedBy ?? '') ?? 'Reviewer', note: r.reviewComment }] : []),
         ],
       }
     })

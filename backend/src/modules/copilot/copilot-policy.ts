@@ -97,3 +97,13 @@ export function describe(action:Action) {
     case 'invite':return ['Resend invitation to '+action.fullName+' ('+action.email+'); replaces pending email invitations.']
   }
 }
+
+export const productDescription = 'Nthawi is a workforce attendance app for Malawian workplaces. Owners set up workplaces, invite employees and assign shifts. Employees clock in and out using a workplace QR code or PIN and a location check. A registered device may also be required. Offline entries are sent for review when the connection returns. Owners and authorised supervisors can review corrections and attendance reports.'
+
+export function productAnswer(message: string) {
+  const question = message.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, ' ').trim().replace(/\s+/g, ' ')
+  if (/^(?:(?:please |can you |could you )+)?(?:what (?:is|does) |what's |how does |tell me about |explain |describe |introduce |define )?(?:the )?nthawi(?: (?:app|application|project|system|platform))?(?: (?:do|work|all about|about|used for|for))?$/.test(question))
+    return productDescription
+  if (/^(?:do|does|will) (?:the |my )?(?:workplace )?(?:qr(?: code)?|pin|qr(?: code)? and pin)s? expire$/.test(question))
+    return 'The workplace QR code and PIN have no automatic expiry. The owner can replace them. Deleting the workplace or deactivating its last owner revokes them. A separate device registration code is temporary.'
+}

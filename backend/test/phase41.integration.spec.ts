@@ -263,6 +263,8 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
       .toMatchObject({ eligible: true, action: 'CHECK_IN' })
     const checkedIn = await attempt(siteB)
     expect(checkedIn.body).toMatchObject({ success: true, data: { action: 'CHECK_IN' } })
+    const blocked = await request(server).delete(`${root}/workplaces/${siteB.id}`).set(ownerHdr).expect(409)
+    expect(blocked.body.error.code).toBe('WORKPLACE_IN_USE')
     expect((await attempt(siteB)).body).toMatchObject({ success: false, error: { code: 'duplicate_check_in' } })
 
     // Attempting check-in at Site A while assigned to Site B -> workplace_not_assigned.
@@ -495,6 +497,11 @@ describe('Phase 41 comprehensive production reliability and workforce lifecycle'
 
     await run((tx, c) => app.get(Notifications).process(tx, c.organisationId))
     expect(await run(tx => tx.notification.count({ where: { organisationId: org.id, kind: 'correction.submitted' } }))).toBe(1)
+
+    expect(c1.body.history[0].actorName).toBe(worker.fullName)
+    const inbox = await request(server).get(`${root}/notifications`).set(ownerHdr).expect(200)
+    expect(inbox.body).toContainEqual(expect.objectContaining({ correctionId: c1.body.id, title: 'Correction submitted',
+      body: expect.stringContaining(worker.fullName) }))
 
     // Conflicting payload with same clientRequestId -> 409 CORRECTION_REQUEST_CONFLICT.
     const conflict = await request(server).post(`${root}/corrections`).set(workerHdr).send({ ...corrBody, reason: 'Different correction reason' }).expect(409)

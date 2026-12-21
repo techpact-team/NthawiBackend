@@ -9,6 +9,7 @@ import { AuthMail } from '../auth/mail'
 import { PlatformAdminService } from '../auth/platform-admin.service'
 import { Actor, AdminOriginGuard, AdminSessionGuard, SessionGuard } from '../auth/session.guard'
 import { PaymentInput, payments, plan, requestPayment } from './billing'
+import { workplaceScope } from '../workforce/workforcescope'
 import { Notifications } from './notifications'
 import { ApiCookieAuth, ApiOperation, ApiProperty, ApiPropertyOptional } from '@nestjs/swagger'
 import { ApiContractNoContent, ApiContractResponse, ApiCookieSession, ApiOrganisationPath, ApiUuidPath, ApiWriteRequestHeader } from '../../common/api-contract.decorators'
@@ -59,7 +60,39 @@ class WorkspaceOperations {
   }
   @Get('notifications') @ApiOrganisationPath() @ApiOperation({ summary: 'List the current membership’s latest notifications.' }) @ApiContractResponse(200, [NotificationResponse], 'Newest notifications first, capped at 200.')
   notifications(@Actor() a:Identity,@Param('org') org:string) {
-    return this.tenants.run(a.userId,org,(tx,c)=>tx.notification.findMany({where:{organisationId:c.organisationId,membershipId:c.membershipId},orderBy:{createdAt:'desc'},take:200}))
+    return this.tenants.run(a.userId,org,async(tx,c)=>{
+      const { organisationId, membershipId } = c
+      const items = await tx.notification.findMany({ where: { organisationId, membershipId },
+        orderBy: { createdAt: 'desc' }, take: 200 })
+      const ids = items.filter(n => n.kind.startsWith('correction.')).map(n => n.outboxId)
+      if (!ids.length) return items
+      const events = await tx.outboxEvent.findMany({ where: { organisationId, id: { in: ids } },
+        select: { id: true, resourceId: true } })
+      // Recheck current access before expanding either old or new notifications.
+      const corrections = await tx.attendanceCorrection.findMany({
+        where: { organisationId, id: { in: events.map(e => e.resourceId) },
+          ...(c.role === 'EMPLOYEE' ? { requestedBy: c.userId } : {}) },
+        select: { id: true, status: true, plannedShiftId: true },
+      })
+      const shifts = await tx.plannedShift.findMany({
+        where: { organisationId, id: { in: corrections.map(r => r.plannedShiftId) },
+          ...(c.role === 'SUPERVISOR' ? { workplace: await workplaceScope(tx, c) } : {}) },
+        select: { id: true, workDate: true, employee: { select: { fullName: true } } },
+      })
+      const byShift = new Map(shifts.map(shift => [shift.id, shift]))
+      const byEvent = new Map(events.map(e => [e.id, e.resourceId]))
+      const byId = new Map(corrections.map(r => [r.id, r]))
+      return items.map(item => {
+        const record = byId.get(byEvent.get(item.outboxId) ?? '')
+        const shift = record && byShift.get(record.plannedShiftId)
+        if (!record || !shift) return item
+        const date = shift.workDate.toLocaleDateString('en-GB', { dateStyle: 'medium', timeZone: 'UTC' })
+        const action = item.kind.split('.')[1]
+        return { ...item, correctionId: record.id, title: 'Correction ' + action,
+          body: shift.employee.fullName + ' · ' + date + ' · ' +
+            (record.status === 'pending' ? 'Awaiting review' : 'Decision recorded') }
+      })
+    })
   }
   @Post('notifications/read') @HttpCode(204) @ApiOrganisationPath() @ApiWriteRequestHeader() @ApiOperation({ summary: 'Mark notification IDs or all current notifications as read.' }) @ApiContractNoContent(204, 'Updates the current membership’s read timestamps.')
   mark(@Actor() a:Identity,@Param('org') org:string,@Body() body:ReadInput) {
