@@ -31,6 +31,8 @@ export class ManagerPermission {
 }
 export const securityModes=['optional','required','required_non_backup']
 export class SecurityPolicy {
+  @ApiPropertyOptional({enum:['automatic','supervised']})
+  @ValidateIf(o=>o.registrationMode!==undefined) @IsIn(['automatic','supervised']) registrationMode?:string
   @ApiProperty({enum:securityModes}) @IsIn(securityModes) attendanceSecurity!:string
 }
 export class CredentialDecision {

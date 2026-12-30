@@ -138,6 +138,7 @@ model Organisation {
   contactEmail String @map("contact_email")
   contactPhone String? @map("contact_phone")
   timezone String @default("Africa/Blantyre")
+  registrationMode String @default("automatic") @map("registration_mode")
   attendanceSecurity String @default("required") @map("attendance_security")
   currency String @default("MWK")
   logoKey String? @map("logo_key")
@@ -410,6 +411,7 @@ model PlannedShift {
 }
 
 model AttendanceAttempt {
+  checkInStartedAt DateTime? @map("check_in_started_at") @db.Timestamptz(3)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organisationId String @map("organisation_id") @db.Uuid
   employeeId String @map("employee_id") @db.Uuid
@@ -478,6 +480,7 @@ model AttendanceChallenge {
 }
 
 model DeviceRegistration {
+  automatic Boolean @default(false)
   id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organisationId String @map("organisation_id") @db.Uuid
   employeeId String @map("employee_id") @db.Uuid
@@ -615,4 +618,15 @@ model StoredFile {
   contentType String @map("content_type")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   @@map("stored_files")
+}
+
+model CheckInStart {
+  organisationId String @map("organisation_id") @db.Uuid
+  employeeId String @map("employee_id") @db.Uuid
+  sessionId String @map("session_id") @db.Uuid
+  requestId String @map("request_id") @db.Uuid
+  binding String
+  startedAt DateTime @default(dbgenerated("clock_timestamp()")) @map("started_at") @db.Timestamptz(3)
+  @@id([organisationId, employeeId])
+  @@map("check_in_starts")
 }

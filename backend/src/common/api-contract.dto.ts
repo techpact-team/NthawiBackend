@@ -44,6 +44,7 @@ export class AuthDescriptionResponse {
 }
 
 export class OrganisationResponse {
+  @ApiPropertyOptional({enum:['automatic','supervised']}) registrationMode?:string
   @ApiProperty({enum:['optional','required','required_non_backup']}) attendanceSecurity!:string
   @ApiProperty({ format: 'uuid' }) id!: string
   @ApiProperty() name!: string
@@ -326,6 +327,8 @@ export class AttendanceScheduleDayResponse {
 }
 
 export class DeviceRegistrationStatusResponse {
+  @ApiPropertyOptional({description:'This employee may request first registration without a supervised code.'})
+  automaticAvailable?:boolean
   @ApiProperty({ enum: [...deviceRegistrationStatuses], description: 'Authoritative frontend display status.' })
   status!: string
   @ApiProperty({ enum: [...registrationStates], description: 'Granular underlying device registration workflow state.' })

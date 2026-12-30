@@ -16,14 +16,21 @@ export class Notifications {
       // Savepoint keeps failed notifications retriable without redoing committed attendance.
       await tx.$executeRaw`SAVEPOINT notification_handler`
       try {
-        const notifyManagers=!job.kind.startsWith('attendance.checked')
+        const notifyManagers=!job.kind.startsWith('attendance.checked') && !['credential.approved','credential.rejected','credential.revoked'].includes(job.kind)
         const recipients=await tx.membership.findMany({where:{organisationId:org,status:'ACTIVE',OR:[
           ...(job.recipient?[{id:job.recipient}]:[]),
           ...(notifyManagers?[{role:'OWNER'},...(job.site?[{role:'SUPERVISOR',supervised:{some:{workplaceId:job.site}}}]:[])]:[]),
         ]},select:{id:true}})
-        const title=job.kind.replace(/[._]/g,' ')
+        const deviceMessages:Record<string,[string,string]>={
+          'credential.enrolled_pending':['Device approval requested','Open Settings → Attendance security to review the device request.'],
+          'credential.approved':['Device approved','Your attendance device is ready. Open the time clock to check in.'],
+          'credential.rejected':['Device request declined','Contact your employer before trying again.'],
+          'credential.revoked':['Device access removed','Open Device setup to request a replacement.'],
+        }
+        const device=deviceMessages[job.kind]
+        const title=device?.[0] ?? job.kind.replace(/[._]/g,' ')
         await tx.notification.createMany({data:recipients.map(r=>({organisationId:org,membershipId:r.id,outboxId:job.id,
-          workplaceId:job.site,kind:job.kind,title,body:`${title}. See the corresponding workspace record.`})),skipDuplicates:true})
+          workplaceId:job.site,kind:job.kind,title,body:device?.[1] ?? `${title}. See the corresponding workspace record.`})),skipDuplicates:true})
         await tx.outboxEvent.update({where:{id:job.id},data:{processedAt:new Date()}})
       } catch {
         await tx.$executeRaw`ROLLBACK TO SAVEPOINT notification_handler`

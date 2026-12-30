@@ -3,6 +3,7 @@ import { Employee, Prisma, Workplace, PlannedShift } from '@prisma/client'
 import { randomUUID } from 'node:crypto'
 import { ApiError } from '../../common/api-error'
 import { audit, Tx, Workspace } from '../../database/tenant'
+import { consumeStart } from './check-in-start'
 import { requestFingerprint } from './attendance-payload'
 import { freshCapture, validWorkplaceBoundary } from '../../common/location'
 import { generateShifts } from '../schedules/shifts'
@@ -181,13 +182,14 @@ export class Attendance {
       if(previous.requestFingerprint!==fingerprint) throw new ApiError('ATTENDANCE_REQUEST_CONFLICT')
       return previous.receipt
     }
+    const checkInStartedAt=action==='CHECK_IN' && sessionId ? await consumeStart(tx,c,emp,sessionId,input,at) : null
     const attemptId=randomUUID()
     let workplace:VerificationSite|null=null,shift:PlannedShift|null=null,distance:number|null=null
     const credentialAudit:{version?:number}={}
     const personalCredential:{id:string|undefined}={id:undefined}
     const persist=async(result:string,receipt:Prisma.InputJsonObject,reason:string|null=null)=>{
       await tx.attendanceAttempt.create({data:{id:attemptId,organisationId:org,employeeId:emp,workplaceId:workplace?.id,plannedShiftId:shift?.id,
-        clientRequestId,requestFingerprint:fingerprint,action,method,serverReceivedAt:at,deviceCapturedAt:new Date(location.capturedAt),
+        clientRequestId,requestFingerprint:fingerprint,action,method,serverReceivedAt:at,checkInStartedAt,deviceCapturedAt:new Date(location.capturedAt),
         latitude:location.latitude,longitude:location.longitude,accuracyMetres:location.accuracyMetres,distanceMetres:distance,
         configuredRadiusMetres:workplace?.radiusMeters,maxAccuracyMetres:workplace?.maxAccuracyMetres,credentialVersion:credentialAudit.version,
         policyVersion:workplace?.policyVersion,personalCredentialId:personalCredential.id,verificationResult:result,rejectionReason:reason,receipt}})
@@ -258,14 +260,17 @@ export class Attendance {
     if(decision.status!=='ACCEPTED') return reject(decision.code,decision.status,decision.detail)
     const scope={organisationId:org,employeeId:emp,workplaceId:site.id,plannedShiftId:shift.id}
     if(action==='CHECK_IN' && await tx.attendanceSession.findFirst({where:{organisationId:org,employeeId:emp,OR:[{plannedShiftId:shift.id},{sessionStatus:'OPEN'}]}})) return reject('duplicate_check_in')
+    // Never move a verified arrival outside the selected shift's eligibility window.
+    const effectiveAt=checkInStartedAt && checkInStartedAt.getTime()>=shift.scheduledStartAt.getTime()-2*3600_000
+      ? checkInStartedAt : at
     const session=action==='CHECK_IN'?await tx.attendanceSession.create({data:{...scope,workDate:shift.workDate,
-      checkInAt:at,checkInMethod:method,sessionStatus:'OPEN',...arrival(at,shift.scheduledStartAt,shift.graceMinutes)}})
+      checkInAt:effectiveAt,checkInMethod:method,sessionStatus:'OPEN',...arrival(effectiveAt,shift.scheduledStartAt,shift.graceMinutes)}})
       :await tx.attendanceSession.update({where:{id:open!.id,sessionStatus:'OPEN'},data:{checkOutAt:at,checkOutMethod:method,sessionStatus:'COMPLETED',
         ...departure(at,open!.checkInAt,shift.scheduledEndAt),recordVersion:{increment:1}}})
     const receipt=await persist('ACCEPTED',{success:true,data:{attemptId,attendanceId:session.id,action,
       verificationStatus:'ACCEPTED',method,distanceMetres:distance,workplace:{name:site.name},timezone:shift.timezone,
       attendanceStatus:session.arrivalStatus,record:record(shift,session,at)}})
-    await tx.attendanceEvent.create({data:{...scope,attendanceAttemptId:attemptId,eventType:action,occurredAt:at,verificationMethod:method,actorUserId:c.userId}})
+    await tx.attendanceEvent.create({data:{...scope,attendanceAttemptId:attemptId,eventType:action,occurredAt:effectiveAt,verificationMethod:method,actorUserId:c.userId}})
     const kind=action==='CHECK_IN'?'attendance.checked_in':'attendance.checked_out'
     await audit(tx,c,kind,session.id)
     await tx.outboxEvent.createMany({data:[kind,...(action==='CHECK_IN' && session.arrivalStatus==='LATE'?['attendance.late']:[])].map(kind=>({

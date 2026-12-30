@@ -7,7 +7,7 @@ import { Database } from '../../database/database.module'
 import { open, seal, secretKey } from '../../common/secrets'
 import { log, runExclusiveJob } from '../../common/diagnostics'
 
-export type MailKind = 'auth' | 'invitation' | 'platform_admin_invite'
+export type MailKind = 'device_review' | 'auth' | 'invitation' | 'platform_admin_invite'
 export type MailDeliveryStatus = 'queued' | 'sending' | 'temporary_failure' | 'permanent_failure' | 'exhausted' | 'accepted'
 
 export interface MailMessage {

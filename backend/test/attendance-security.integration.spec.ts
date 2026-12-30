@@ -64,7 +64,7 @@ describe('attendance personal credential policy', () => {
     await readiness('pending_registration',false)
 
     const policy=await put('/attendance/security/policy',ownerCookie,{attendanceSecurity:'required'}).expect(200)
-    expect(policy.body).toEqual({attendanceSecurity:'required'})
+    expect(policy.body).toEqual({attendanceSecurity:'required',registrationMode:'automatic'})
     expectOpenApiResponse('AttendanceSecurityController_policy',200,policy.body)
     await put('/attendance/security/policy',workerCookie,{attendanceSecurity:'optional'}).expect(403)
     await get('/attendance/security/credentials',intruderCookie).expect(403)
@@ -178,6 +178,10 @@ describe('attendance personal credential policy', () => {
       expect(result.body).toMatchObject({success:false,error:{code:'attendance_verification_failed',
         detail:failure==='binding'?'challenge_payload_mismatch':'invalid_assertion'}})
     }
+    const startPayload={action:'CHECK_IN',clientRequestId:requestId,credential:qr}
+    const started=await post(security+'/check-in/start',workerCookie,startPayload).expect(201)
+    expectOpenApiResponse('AttendanceSecurityController_begin',201,started.body)
+    await post(security+'/check-in/start',workerCookie,{...startPayload,startedAt:new Date().toISOString()}).expect(400)
     const challenge=await assertionOptions(requestId).expect(201)
     expect(challenge.body).toMatchObject({rpId,userVerification:'required'})
     expectOpenApiResponse('AttendanceSecurityController_assertion',201,challenge.body)
@@ -187,6 +191,11 @@ describe('attendance personal credential policy', () => {
     expect(concurrent.body).toEqual(accepted.body)
     expect(accepted.body).toMatchObject({success:true,data:{action:'CHECK_IN'}})
     expectOpenApiResponse('AttendanceController_submit',201,accepted.body)
+    const timing=await run(tx=>tx.attendanceAttempt.findFirstOrThrow({where:{employeeId:employee.id,clientRequestId:requestId}}))
+    expect(timing.checkInStartedAt?.toISOString()).toBe(started.body.startedAt)
+    expect(+timing.serverReceivedAt).toBeGreaterThan(+timing.checkInStartedAt!)
+    const session=await run(tx=>tx.attendanceSession.findFirstOrThrow({where:{employeeId:employee.id}}))
+    expect(session.checkInAt.toISOString()).toBe(started.body.startedAt)
 
     // An interrupted retry with the original ID and identical payload recovers the receipt,
     // even though the server-side challenge was consumed by the first request.

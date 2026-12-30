@@ -12,6 +12,7 @@ import { Workplaces } from '../workforce/workplaces.service'
 import { WorkforceModule } from '../workforce/workforce.module'
 import { Schedules, SchedulesModule } from '../schedules/schedules.module'
 import { Attendance, closeMissing, diagnoseNoCheckInShift, findEligibleCheckInShift, rejectionMessage, self } from './attendance.service'
+import { automaticAvailable } from './onboarding'
 import { statusFields } from './personal-credentials'
 import { deviceRegistrationSummary, sanitizeEmployeeCredential } from './employee-readiness'
 import { timed } from '../../common/timing'
@@ -118,7 +119,8 @@ export class Register {
     const rawCredentials=await timed('context_credentials',()=>tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
       select:statusFields,orderBy:{createdAt:'desc'}}))
     const credentials=rawCredentials.map(sanitizeEmployeeCredential)
-    const deviceRegistration=deviceRegistrationSummary(employee,org.attendanceSecurity,credentials)
+    const deviceRegistration={...deviceRegistrationSummary(employee,org.attendanceSecurity,credentials),
+      automaticAvailable:credentials.every(k=>k.status==='rejected') && await automaticAvailable(tx,c,employee.id)}
     const clockInEligibility=await this.evaluateEligibility(tx,c.organisationId,employee,site ?? null,day,meta.effectiveTimezone,clock,open,deviceRegistration)
     return {employee,workplace:site ?? null,schedule:schedule ?? null,scheduleDay,organisation:{...org,pinLength:5,allowPinEntry:true},
       date,records,credentials,deviceRegistration,clockInEligibility,openSession:open?record(open.shift,open,clock):null}
@@ -203,6 +205,7 @@ export class Register {
         await this.db.$transaction(async tx=>{
           await tx.$queryRaw`SELECT set_config('app.organisation_id',${id},true)`
           await closeMissing(tx,id)
+          await tx.$executeRaw`DELETE FROM check_in_starts WHERE organisation_id=${id}::uuid AND started_at<now()-interval '45 seconds'`
           const redacted=await tx.$executeRaw`UPDATE attendance_attempts SET latitude=NULL,longitude=NULL WHERE organisation_id=${id}::uuid
             AND latitude IS NOT NULL AND server_received_at<now()-make_interval(days=>${days}::int)`
           if (redacted) log.info({ event:'attendance.location_retention_applied', job:'attendance-retention', count:redacted })
