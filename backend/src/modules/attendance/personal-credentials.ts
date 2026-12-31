@@ -13,6 +13,8 @@ import { credentialRejection, resolveWorkplace } from './credentials'
 import { effective } from '../workforce/workforcescope'
 import { timed } from '../../common/timing'
 
+import { automaticGrant, notifyOwners } from './onboarding'
+
 export const statusFields={id:true,attendanceDeviceId:true,organisationId:true,employeeId:true,createdAt:true,status:true,backupEligible:true,backedUp:true,
   approvedAt:true,approvedBy:true,revokedAt:true,revocationReason:true,lastVerifiedAt:true} as const
 const timeout=90_000
@@ -40,13 +42,13 @@ async function consume(tx:Tx,c:Workspace,employeeId:string,sessionId:string,acti
       AND expires_at>clock_timestamp() AND binding IS NOT NULL RETURNING challenge,binding`
   return row
 }
-export async function registrationOptions(tx:Tx,c:Workspace,e:{id:string;email:string|null;employeeCode:string;fullName:string},sessionId:string,code:string) {
+export async function registrationOptions(tx:Tx,c:Workspace,e:{id:string;email:string|null;employeeCode:string;fullName:string},sessionId:string,code:string|null) {
   const employee=await lockEmployee(tx,c,e.id)
   if (employee.membershipId!==c.membershipId || employee.status!=='active') throw new ForbiddenException()
   await recentLogin(tx,c,sessionId)
-  const [grant]=await tx.$queryRaw<{id:string}[]>`UPDATE device_registrations SET consumed_at=clock_timestamp(),code_hash=NULL
+  const grant=code===null ? await automaticGrant(tx,c,e.id) : (await tx.$queryRaw<{id:string}[]>`UPDATE device_registrations SET consumed_at=clock_timestamp(),code_hash=NULL
     WHERE organisation_id=${c.organisationId}::uuid AND employee_id=${e.id}::uuid AND code_hash=${digest(code)}
-      AND cancelled_at IS NULL AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING id`
+      AND cancelled_at IS NULL AND consumed_at IS NULL AND expires_at>clock_timestamp() RETURNING id`)[0]
   if (!grant) throw new ApiError('INVALID_REGISTRATION_CODE')
   const keys=await tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:e.id},select:{credentialId:true}})
   return {challenge:await issue(tx,c,e.id,sessionId,'REGISTER',null,grant.id),timeout,rp:{id:relyingParty().expectedRPID,name:'Nthawi'},
@@ -69,6 +71,12 @@ export async function registerCredential(tx:Tx,c:Workspace,employeeId:string,ses
   const {credential,credentialDeviceType,credentialBackedUp}=verification.registrationInfo
   if (credential.id!==input.id) return new ApiError('INVALID_REGISTRATION_RESPONSE')
   const policy=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true}})
+  const grant = await tx.deviceRegistration.findFirst({where:{id:row.binding,organisationId:c.organisationId,employeeId,cancelledAt:null}})
+  if (!grant) return new ApiError('REGISTRATION_CHALLENGE_INVALID')
+  if (grant.automatic && (grant.issuedBy!==c.membershipId || grant.expiresAt<=new Date() ||
+    (await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId}})).registrationMode!=='automatic')) {
+    return new ApiError('SUPERVISED_REGISTRATION_REQUIRED')
+  }
   const backupEligible=credentialDeviceType==='multiDevice'
   if (policy.attendanceSecurity==='required_non_backup' && backupEligible) return new ApiError('BACKUP_ELIGIBLE_CREDENTIAL')
   const inserted=await tx.personalCredential.createMany({skipDuplicates:true,data:{organisationId:c.organisationId,employeeId,
@@ -77,6 +85,7 @@ export async function registerCredential(tx:Tx,c:Workspace,employeeId:string,ses
   const key=await tx.personalCredential.findUniqueOrThrow({where:{registrationId:row.binding},select:statusFields})
   await audit(tx,c,'credential.enrolled_pending',key.id)
   await tx.outboxEvent.create({data:{organisationId:c.organisationId,kind:'credential.enrolled_pending',resourceId:key.id}})
+  await notifyOwners(tx,c,employeeId,key.id)
   return key
 }
 export async function reviewCredential(tx:Tx,c:Workspace,id:string,{decision,reason}:CredentialDecision) {
@@ -95,9 +104,14 @@ export async function reviewCredential(tx:Tx,c:Workspace,id:string,{decision,rea
     // Serialize approval against a policy change so a backup-eligible key
     // cannot be approved using the previous, less restrictive policy.
     await tx.$queryRaw`SELECT id FROM organisations WHERE id=${c.organisationId}::uuid FOR SHARE`
-    const {attendanceSecurity}=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true}})
+    const {attendanceSecurity,registrationMode}=await tx.organisation.findUniqueOrThrow({where:{id:c.organisationId}})
+    const grant=await tx.deviceRegistration.findFirst({where:{id:current.registrationId,organisationId:c.organisationId,employeeId:key.employeeId,cancelledAt:null}})
+    if (!grant || (grant.automatic && (registrationMode!=='automatic' || grant.issuedBy!==employee.membershipId))) {
+      throw new ApiError('SUPERVISED_REGISTRATION_REQUIRED')
+    }
     if (attendanceSecurity==='required_non_backup' && current.backupEligible) throw new ApiError('BACKUP_ELIGIBLE_CREDENTIAL')
     const old=await tx.personalCredential.findFirst({where:{organisationId:c.organisationId,employeeId:key.employeeId,status:'approved'},select:{id:true}})
+    if(old && grant.automatic) throw new ApiError('REPLACEMENT_REQUEST_REQUIRED')
     if(old) {
       await tx.personalCredential.update({where:{id:old.id},data:{status:'revoked',revokedAt:new Date(),revocationReason:'replaced'},select:{id:true}})
       await audit(tx,c,'credential.revoked_on_replacement',old.id)
@@ -105,6 +119,8 @@ export async function reviewCredential(tx:Tx,c:Workspace,id:string,{decision,rea
     await tx.employee.update({where:{id:key.employeeId},data:{replacementRequestedAt:null},select:{id:true}})
   }
   await audit(tx,c,`credential.${status}`,id)
+  if (employee.membershipId) await tx.outboxEvent.create({data:{organisationId:c.organisationId,
+    recipientId:employee.membershipId,kind:'credential.'+status,resourceId:id}})
   return tx.personalCredential.update({where:scope,data:{status,
     ...(decision==='approve' && {approvedAt:new Date(),approvedBy:c.membershipId}),
     ...(decision==='revoke' && {revokedAt:new Date(),revocationReason:reason})},select:statusFields})

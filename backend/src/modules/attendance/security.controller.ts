@@ -11,9 +11,12 @@ import { self } from './attendance.service'
 import { deviceRegistrationSummary, employeeReadiness, sanitizeEmployeeCredential } from './employee-readiness'
 import { assertionOptions, registerCredential, registrationOptions, reviewCredential, statusFields } from './personal-credentials'
 import { AssertionOptions, CredentialDecision, ManagerPermission, PersonalCredentialStatus, RegistrationCodeInput, RegistrationCodeResponse, RegistrationInput, RegistrationOptions, SecurityPolicy, SupervisionConfirmation } from './personal-credential.dto'
-import { AssertionRequest } from './attempt.dto'
+import { startCheckIn } from './check-in-start'
+import { AssertionRequest, CheckInStartInput, CheckInStartResponse } from './attempt.dto'
 import { cancelRegistration, generateRegistration, requestReplacement, reviewScope, supervisedEmployee } from './device-registration'
 import { SecurityAuditInterceptor } from './security-audit.interceptor'
+
+import { automaticAvailable } from './onboarding'
 
 class ReviewIndicator {
   @ApiProperty({format:'uuid'}) employeeId!:string
@@ -30,7 +33,7 @@ export class AttendanceSecurityController {
 
   @Get('policy') @ApiContractResponse(200,SecurityPolicy,'Effective policy for this organisation.')
   readPolicy(@Actor() a:Identity,@Param('org') org:string) {
-    return this.tenants.run(a.userId,org,(tx,c)=>tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true}}))
+    return this.tenants.run(a.userId,org,(tx,c)=>tx.organisation.findUniqueOrThrow({where:{id:c.organisationId},select:{attendanceSecurity:true,registrationMode:true}}))
   }
   @Put('managers/:id') @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractResponse(200,ManagerPermission,'Owner grants or withdraws credential management for a supervisor membership, limited to assigned workplaces.')
   manager(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:ManagerPermission) {
@@ -46,10 +49,11 @@ export class AttendanceSecurityController {
   policy(@Actor() a:Identity,@Param('org') org:string,@Body() input:SecurityPolicy) {
     return this.tenants.run(a.userId,org,async(tx,c)=>{
       requireRole(c,'OWNER')
-      const result=await tx.organisation.update({where:{id:c.organisationId},data:input,select:{attendanceSecurity:true}})
+      const result=await tx.organisation.update({where:{id:c.organisationId},data:input,select:{attendanceSecurity:true,registrationMode:true}})
       await audit(tx,c,`attendance.security.${result.attendanceSecurity}`,c.organisationId)
+      if (input.registrationMode) await audit(tx,c,'credential.registration_mode.'+input.registrationMode,c.organisationId)
       return result
-    })
+    },{lockOrganisation:true})
   }
   @Get('status') @ApiContractResponse(200,DeviceRegistrationStatusResponse,'Authoritative employee device registration status without internal technical identifiers.')
   status(@Actor() a:Identity,@Param('org') org:string) {
@@ -61,7 +65,8 @@ export class AttendanceSecurityController {
         tx.personalCredential.findMany({where:{organisationId:c.organisationId,employeeId:employee.id},
           select:{status:true,revocationReason:true},orderBy:{createdAt:'desc'}}),
       ])
-      return deviceRegistrationSummary(readinessMap.get(employee.id)!,orgRow.attendanceSecurity,credentials)
+      return {...deviceRegistrationSummary(readinessMap.get(employee.id)!,orgRow.attendanceSecurity,credentials),
+        automaticAvailable:await automaticAvailable(tx,c,employee.id)}
     })
   }
   @Get('me') @ApiContractResponse(200,[PersonalCredentialStatus],'Own enrolments, including revoked and pending credentials.')
@@ -96,6 +101,11 @@ export class AttendanceSecurityController {
     await this.limits.check('credential-replacement',a.userId,6)
     return this.tenants.run(a.userId,org,async(tx,c)=>requestReplacement(tx,c,(await self(tx,c)).id))
   }
+  @Post('registration/automatic') @ApiWriteRequestHeader() @ApiContractResponse(201,RegistrationOptions,'Begin first device registration for a verified invited employee. Requires independent approval.',{rateLimited:true})
+  async automatic(@Actor() a:Identity,@Param('org') org:string) {
+    await this.limits.check('credential-enrol',a.userId,12)
+    return this.tenants.run(a.userId,org,async(tx,c)=>registrationOptions(tx,c,await self(tx,c),a.sessionId,null))
+  }
   @Post('registration/options') @ApiWriteRequestHeader() @ApiContractResponse(201,RegistrationOptions,'Consume the supervised code and return WebAuthn creation options. Requires login within five minutes; limited to 12 requests per account per 15 minutes.',{rateLimited:true})
   async start(@Actor() a:Identity,@Param('org') org:string,@Body() input:RegistrationCodeInput) {
     await this.limits.check('credential-enrol',a.userId,12)
@@ -110,6 +120,11 @@ export class AttendanceSecurityController {
   @Post('credentials/:id/review') @ApiUuidPath() @ApiWriteRequestHeader() @ApiContractResponse(201,PersonalCredentialStatus,'Independent owner or delegated supervisor decision. Approving a replacement atomically revokes the old key. Revocation requires a reason.')
   review(@Actor() a:Identity,@Param('org') org:string,@Param('id',ParseUUIDPipe) id:string,@Body() input:CredentialDecision) {
     return this.tenants.run(a.userId,org,(tx,c)=>reviewCredential(tx,c,id,input))
+  }
+  @Post('check-in/start') @ApiWriteRequestHeader() @ApiContractResponse(201,CheckInStartResponse,'Reserve the server time for a matching online check-in for up to 45 seconds. Never records attendance.',{rateLimited:true})
+  async begin(@Actor() a:Identity,@Param('org') org:string,@Body() input:CheckInStartInput) {
+    await this.limits.check('attendance-start',a.userId,60)
+    return this.tenants.run(a.userId,org,async(tx,c)=>startCheckIn(tx,c,(await self(tx,c)).id,a.sessionId,input))
   }
   @Post('assertion/options') @ApiWriteRequestHeader() @ApiContractResponse(201,AssertionOptions,'Validate workplace proof, fresh fix and approved key. Challenge binds session, organisation, employee, resolved workplace, action, request ID, and the supplied credential and location. Submit this exact payload with the assertion.',{rateLimited:true})
   async assertion(@Actor() a:Identity,@Param('org') org:string,@Body() input:AssertionRequest) {

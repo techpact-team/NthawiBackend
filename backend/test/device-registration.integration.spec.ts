@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { INestApplication } from '@nestjs/common'
 import request from 'supertest'
 import { createApp } from '../src/http'
-import { digest } from '../src/common/secrets'
+import { digest, open } from '../src/common/secrets'
 import { Database } from '../src/database/database.module'
 import { Tenants, Tx, Workspace } from '../src/database/tenant'
 import { hashPassword } from '../src/modules/auth/auth.service'
@@ -24,7 +24,7 @@ describe('supervised attendance device lifecycle',()=>{
   async function fixture() {
     const person=async()=>{
       const email=`${randomUUID()}@example.test`,raw=randomBytes(32).toString('base64url')
-      const user=await db.user.create({data:{email,passwordHash:'unused',status:'ACTIVE',fullName:'Device fixture'}})
+      const user=await db.user.create({data:{email,passwordHash:'unused',emailVerifiedAt:new Date(),status:'ACTIVE',fullName:'Device fixture'}})
       const session=await db.session.create({data:{userId:user.id,tokenHash:digest(raw),expiresAt:new Date(Date.now()+3600_000)}})
       return {userId:user.id,email,sessionId:session.id,cookie:`ws_session=${raw}`}
     }
@@ -51,6 +51,41 @@ describe('supervised attendance device lifecycle',()=>{
     const approve=(id:string,actor=owner)=>send('post',`/credentials/${id}/review`,actor,{decision:'approve'})
     return {org,run,send,owner,manager,supervisor,worker,employee,path,issue,start,enrol,approve}
   }
+
+  it('allows an invited worker to enrol without a shared code but requires independent approval', async()=>{
+    const {org,run,send,worker,employee,owner,approve}=await fixture()
+    const begin=()=>send('post','/registration/automatic',worker)
+    await begin().expect(409)
+    await run(tx=>tx.invitation.create({data:{organisationId:org.id,employeeId:employee.id,email:worker.email,
+      role:'employee',tokenHash:randomUUID(),expiresAt:new Date(Date.now()+600000),acceptedAt:new Date()}}))
+    const mode=(registrationMode:string)=>send('put','/policy',owner,{attendanceSecurity:'required',registrationMode}).expect(200)
+    await mode('supervised')
+    await begin().expect(409)
+    await mode('automatic')
+    expect((await send('get','/status',worker)).body.automaticAvailable).toBe(true)
+    const origin=process.env.APP_ORIGIN!
+    const start=await begin().expect(201)
+    const input=registration(start.body.challenge,origin,new URL(origin).hostname).input
+    const finish=()=>send('post','/registration',worker,input)
+    const pending=await finish().expect(201)
+    expect(pending.body.status).toBe('pending')
+    await finish().expect(403)
+    await begin().expect(409)
+    const mail=await db.authMail.findMany({where:{organisationId:org.id,kind:'device_review'}})
+    expect(mail).toHaveLength(1)
+    const message=JSON.parse(open(mail[0].ciphertext,'auth-mail'))
+    expect(message.to).toBe(owner.email)
+    expect(message.text).toContain('/settings#device-requests')
+    expect(message.text).not.toContain(start.body.challenge)
+    await approve(pending.body.id,worker).expect(403)
+    await mode('supervised')
+    await approve(pending.body.id).expect(409)
+    await mode('automatic')
+    await approve(pending.body.id).expect(201)
+    await begin().expect(409)
+    expect((await send('get','/status',worker)).body.canClockInWithDevice).toBe(true)
+    expect(await run(tx=>tx.outboxEvent.count({where:{kind:'credential.approved',resourceId:pending.body.id}}))).toBe(1)
+  },30000)
 
   it('keeps the invited employee when setup is deferred, cancelled or the invitation changes identity',async()=>{
     const {org,owner,worker,run,send}=await fixture()
